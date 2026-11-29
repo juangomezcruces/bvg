@@ -45,12 +45,9 @@
 </style>
 </head>
 <body>
-<h1>BVG display – live preview, card style (480×320, shown at 2×)</h1>
-<div class="note">Same API request, parsing and timing rules as the ESP32 firmware. Departures are grouped by line and direction (up to 3 times each, up to 5 directions). A card flashes when its next train is within the flash window. Brightness follows the simulated room light. Weather from Open-Meteo. Tap the screen (left quarter = previous, elsewhere = next) or use ◀ ▶ to switch favourites. Add <code>#demo</code> to the address for fake data without internet.</div>
+<h1>BVG</h1>
 
 <div class="controls">
-  <label style="display:flex;gap:8px;align-items:flex-start">Favourites (one per line, name or stop ID, max 10)<textarea id="favs" rows="3" style="width:260px;padding:5px 8px;border-radius:4px;border:1px solid #555;background:#111;color:#eee">U Rathaus Schöneberg</textarea></label>
-  <button id="prev">◀</button><button id="next">▶</button>
   <label><input type="checkbox" id="subway" checked> U-Bahn</label>
   <label><input type="checkbox" id="suburban"> S-Bahn</label>
   <label><input type="checkbox" id="bus"> Bus</label>
