@@ -49,23 +49,22 @@
 <div class="note">Tap the screen (left quarter = previous, elsewhere = next) or use ◀ ▶ to switch favourites. Add <code>#demo</code> to the address for fake data without internet.</div>
 
 <div class="controls">
-
-
-  <label style="display:flex;gap:8px;align-items:flex-start">Favourites (one per line, name or stop ID, max 10)<textarea id="favs" rows="4" style="width:260px;padding:5px 8px;border-radius:4px;border:1px solid #555;background:#111;color:#eee">U Rathaus Schöneberg
+<label style="display:flex;gap:8px;align-items:flex-start">Favourites (one per line, name or stop ID, max 10)<textarea id="favs" rows="4" style="width:260px;padding:5px 8px;border-radius:4px;border:1px solid #555;background:#111;color:#eee">U Rathaus Schöneberg
 Nordische Botschaften
 U Nollendorfplatz
 U Innsbrucker Platz</textarea></label>
-
   <button id="prev">◀</button><button id="next">▶</button>
   <label><input type="checkbox" id="subway" checked> U-Bahn</label>
   <label><input type="checkbox" id="suburban"> S-Bahn</label>
-  <label><input type="checkbox" id="bus" checked> Bus</label>
+  <label><input type="checkbox" id="bus" checked> Bus </label>
   <label><input type="checkbox" id="tram"> Tram</label>
   <label><input type="checkbox" id="regional"> Regional</label>
   <button id="go">Load now</button>
 </div>
 <div class="controls">
   <label>Flash when ≤ <input type="number" id="flash" value="60" min="0" max="300"> s away</label>
+  <label>Room light (simulated) <input type="range" id="ambient" min="0" max="100" value="100"> <span id="ambv">100 %</span></label>
+  <label>Darkest screen <input type="number" id="dimmin" value="10" min="1" max="100"> %</label>
 </div>
 
 <div class="wrap"><div id="screen"></div></div>
