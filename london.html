@@ -41,6 +41,7 @@
   .slot:last-child:not(:first-child) { text-align:right; padding-right:0.5cm; }
   .big   { font-size:clamp(24px,8vw,32px); font-weight:700; line-height:1.1; }
   .sub   { font-size:12px; color:var(--dim); line-height:1.25; }
+  .dl    { font-size:15px; font-weight:600; margin-left:5px; white-space:nowrap; }
   footer { display:flex; align-items:center; color:var(--dim); font-size:13px; min-height:56px; }
   footer > * { flex:1; min-width:0; }
   footer .pager { flex:none; display:flex; align-items:center; }
@@ -272,7 +273,7 @@ function groups() {
 function slotHtml(it) {
   if (it.diff < 60) return `<div class="slot"><div class="big" style="color:var(--green)">Due</div><div class="sub">arriving</div></div>`;
   const m = Math.floor(it.diff / 60);
-  if (it.delay > 0) return `<div class="slot"><div class="big" style="color:var(--orange)">${m}′</div><div class="sub" style="color:var(--orange)">+${it.delay}′</div></div>`;
+  if (it.delay > 0) return `<div class="slot"><div class="big" style="color:var(--orange)">${m}′<span class="dl">+${it.delay}′</span></div><div class="sub">&nbsp;</div></div>`;
   return `<div class="slot"><div class="big">${m}′</div><div class="sub">&nbsp;</div></div>`;
 }
 
