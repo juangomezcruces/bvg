@@ -252,8 +252,8 @@ function slotHtml(it) {
   if (it.cancelled) return `<div class="slot"><div class="big" style="color:var(--red);font-size:18px">Entfällt</div><div class="sub">Zugausfall</div></div>`;
   if (it.diff < 60) return `<div class="slot"><div class="big" style="color:var(--green)">Jetzt</div><div class="sub">Abfahrt</div></div>`;
   const m = Math.floor(it.diff / 60);
-  if (it.delay > 0) return `<div class="slot"><div class="big" style="color:var(--orange)">${m}</div><div class="sub" style="color:var(--orange)">min · +${it.delay} spät</div></div>`;
-  return `<div class="slot"><div class="big">${m}</div><div class="sub">min</div></div>`;
+  if (it.delay > 0) return `<div class="slot"><div class="big" style="color:var(--orange)">${m}′</div><div class="sub" style="color:var(--orange)">+${it.delay}′</div></div>`;
+  return `<div class="slot"><div class="big">${m}′</div><div class="sub">&nbsp;</div></div>`;
 }
 
 // ---- render (once per second, only touches the DOM when something changed) ----
