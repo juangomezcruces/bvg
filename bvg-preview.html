@@ -1,78 +1,88 @@
 <!DOCTYPE html>
 <html lang="de">
 <head>
-<meta name="viewport" content="width=device-width, initial-scale=1">
 <meta charset="utf-8">
-<title>BVG </title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#101211">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="BVG">
+<title>BVG Abfahrten</title>
+<link rel="apple-touch-icon" id="icon" href="">
+<link rel="manifest" id="mf">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
 <style>
-  body { font-family: system-ui, sans-serif; background:#1b1b1b; color:#ddd; margin:0; padding:12px; }
-  h1 { font-size:18px; margin:0 0 4px; }
-  .note { color:#999; font-size:13px; margin-bottom:14px; max-width:940px; }
-  .controls { display:flex; flex-wrap:wrap; gap:12px 22px; align-items:center; margin-bottom:12px; font-size:14px; }
-  .controls input[type=text] { width:230px; padding:5px 8px; border-radius:4px; border:1px solid #555; background:#111; color:#eee; }
-  .controls input[type=number] { width:60px; padding:4px; border-radius:4px; border:1px solid #555; background:#111; color:#eee; }
-  .controls button { padding:6px 14px; border-radius:4px; border:0; background:#3b82f6; color:#fff; cursor:pointer; }
-  .wrap { width:960px; height:640px; border:2px solid #444; position:relative; overflow:hidden; background:#000; }
+  :root { --bg:#101211; --card:#202420; --card-flash:#5a1f25; --dim:#9aa09a; --green:#8fe3a0; --orange:#ffb35c; --red:#ff7b7b; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html, body { height:100%; margin:0; background:var(--bg); color:#fff; font-family:'Inter',system-ui,sans-serif;
+               overscroll-behavior:none; -webkit-user-select:none; user-select:none; -webkit-text-size-adjust:100%; }
+  #app { height:100%; height:100dvh; display:flex; flex-direction:column; touch-action:pan-y;
+         padding:calc(env(safe-area-inset-top,0px) + 10px) calc(env(safe-area-inset-right,0px) + 12px)
+                 calc(env(safe-area-inset-bottom,0px) + 4px) calc(env(safe-area-inset-left,0px) + 12px); }
+  header { display:flex; justify-content:space-between; align-items:flex-start; gap:12px; }
+  header > div:first-child { min-width:0; }
+  .st  { font-size:clamp(20px,6vw,28px); font-weight:700; line-height:1.15; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .clk { font-size:clamp(20px,6vw,28px); font-weight:700; line-height:1.15; font-variant-numeric:tabular-nums; }
+  .wx  { font-size:15px; color:var(--dim); display:flex; align-items:center; gap:6px; min-height:22px; margin-top:2px; }
+  #list { flex:1; min-height:0; display:flex; flex-direction:column; gap:8px; margin:10px 0; overflow:hidden; }
+  .empty { color:var(--dim); font-size:18px; padding:24px 4px; }
+  .card { flex:1 1 0; min-height:0; max-height:150px; background:var(--card); border-radius:16px; padding:10px 14px;
+          display:flex; flex-direction:column; justify-content:space-between; overflow:hidden; }
+  .card.flash { animation:fl 1s steps(1) infinite; }
+  @keyframes fl { 0% { background:var(--card-flash); } 50% { background:var(--card); } }
+  .top   { display:flex; align-items:center; gap:10px; }
+  .badge { width:44px; height:44px; border-radius:11px; display:flex; align-items:center; justify-content:center; font-weight:700; flex:none; white-space:nowrap; overflow:hidden; }
+  .dest  { font-size:clamp(17px,5vw,21px); font-weight:600; flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .slots { display:flex; }
+  .slot  { flex:1; text-align:center; }
+  .slot:first-child { text-align:left; padding-left:0.5cm; }
+  .slot:last-child:not(:first-child) { text-align:right; padding-right:0.5cm; }
+  .big   { font-size:clamp(24px,8vw,32px); font-weight:700; line-height:1.1; }
+  .sub   { font-size:12px; color:var(--dim); line-height:1.25; }
+  footer { display:flex; align-items:center; color:var(--dim); font-size:13px; min-height:56px; }
+  footer > * { flex:1; min-width:0; }
+  footer .pager { flex:none; display:flex; align-items:center; }
+  footer button { background:none; border:0; color:inherit; font:inherit; padding:12px; cursor:pointer; display:flex; align-items:center; gap:6px; }
+  footer .stat { justify-content:flex-start; padding-left:0; }
+  footer .stat span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  footer .cfg { justify-content:flex-end; padding-right:0; flex:none; }
+  footer .pager { gap:4px; font-size:15px; font-weight:600; color:#fff; }
+  footer .pager button { padding:8px 16px; min-width:56px; min-height:52px; justify-content:center; color:#fff; }
+  svg { display:block; flex:none; } .ic { stroke:currentColor; fill:none; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
+  @media (max-height:720px) { .card { padding:6px 12px; } .sub { display:none; } .big { font-size:22px; } .badge { width:36px; height:36px; } }
 
-  /* ---- the 480x320 screen: card style ---- */
-  #screen { --card:#202420; --card-flash:#5a1f25; --dim:#9aa09a; --green:#8fe3a0; --orange:#ffb35c; --red:#ff7b7b;
-            width:480px; height:320px; position:absolute; left:0; top:0; transform:scale(2); transform-origin:0 0;
-            font-family:'Inter',system-ui,sans-serif; background:#101211; color:#fff; overflow:hidden; transition:filter .6s; }
-  #screen .abs { position:absolute; white-space:nowrap; }
-  .eyebrow { font-size:11px; letter-spacing:1px; color:var(--dim); text-transform:uppercase; line-height:13px; }
-  .station { font-size:20px; font-weight:700; line-height:24px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; width:320px; }
-  .clock   { font-size:20px; font-weight:700; line-height:24px; text-align:right; }
-  .wx      { font-size:16px; color:var(--dim); line-height:24px; display:flex; align-items:center; gap:4px; }
-  .card    { left:12px; width:456px; border-radius:16px; background:var(--card); box-sizing:border-box; padding:8px 14px; }
-  .card.flash { background:var(--card-flash); }
-  .top     { display:flex; align-items:center; gap:10px; }
-  .badge   { width:40px; height:40px; padding:0; box-sizing:border-box; border-radius:10px; display:flex; align-items:center; justify-content:center; font-weight:700; flex:none; white-space:nowrap; overflow:hidden; }
-  .dest    { font-size:19px; font-weight:600; flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  .slots   { display:flex; margin-top:4px; }
-  .slot    { flex:1; text-align:center; }
-  .big     { font-size:30px; font-weight:700; line-height:32px; }
-  .sub     { font-size:12px; color:var(--dim); line-height:15px; }
-  .compact { padding:0; } .compact .top { position:absolute; left:8px; top:4px; right:14px; gap:8px; } .compact .badge { width:28px; height:28px; border-radius:8px; }
-  .compact .dest { font-size:16px; line-height:20px; } .compact .slots { position:absolute; left:0; right:0; top:25px; margin:0; }
-  .compact .big { font-size:18px; line-height:22px; }
-  .foot    { font-size:12px; color:var(--dim); line-height:15px; display:flex; align-items:center; gap:5px; }
-  svg { display:block; } .ic { stroke:currentColor; fill:none; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
-  pre { background:#111; border:1px solid #333; padding:10px; width:auto; max-width:calc(100vw - 50px); box-sizing:border-box; max-height:220px; overflow:auto; font-size:12px; }
-  .hint { font-size:13px; color:#aaa; margin-top:10px; }
-  code { background:#000; padding:1px 5px; border-radius:3px; }
+  #sheet { position:fixed; inset:0; background:rgba(0,0,0,.75); display:flex; align-items:flex-end; z-index:10; }
+  #sheet[hidden] { display:none; }
+  .panel { width:100%; max-height:92%; overflow:auto; background:#1b1b1b; border-radius:18px 18px 0 0; padding:16px 16px calc(env(safe-area-inset-bottom,0px) + 16px); font-size:15px; color:#ddd; }
+  .panel h2 { font-size:18px; margin:0 0 12px; color:#fff; }
+  .panel label { display:block; margin-bottom:12px; }
+  .panel textarea, .panel input[type=number] { font-size:16px; padding:8px; border-radius:6px; border:1px solid #555; background:#111; color:#eee; font-family:inherit; }
+  .panel textarea { width:100%; display:block; margin-top:6px; }
+  .panel input[type=number] { width:70px; }
+  .modes { display:flex; flex-wrap:wrap; gap:10px 20px; margin-bottom:14px; }
+  .modes label { margin:0; display:flex; align-items:center; gap:6px; }
+  .modes input { width:20px; height:20px; }
+  #done { width:100%; padding:14px; font-size:16px; border:0; border-radius:10px; background:#3b82f6; color:#fff; font-weight:600; }
 </style>
 </head>
 <body>
-<h1>BVG display </h1>
-<div class="note">Tap the screen (left quarter = previous, elsewhere = next) or use ◀ ▶ to switch favourites. Add <code>#demo</code> to the address for fake data without internet.</div>
+<div id="app"></div>
 
-<div class="controls">
-<label style="display:flex;gap:8px;align-items:flex-start">Favourites (one per line, name or stop ID, max 10)<textarea id="favs" rows="4" style="width:260px;padding:5px 8px;border-radius:4px;border:1px solid #555;background:#111;color:#eee">U Rathaus Schöneberg
-Nordische Botschaften
-U Nollendorfplatz
-U Innsbrucker Platz
-Kaisereiche
-</textarea></label>
-  <button id="prev">◀</button><button id="next">▶</button>
-  <label><input type="checkbox" id="subway" checked> U-Bahn</label>
-  <label><input type="checkbox" id="suburban"> S-Bahn</label>
-  <label><input type="checkbox" id="bus" checked> Bus </label>
-  <label><input type="checkbox" id="tram"> Tram</label>
-  <label><input type="checkbox" id="regional"> Regional</label>
-  <button id="go">Load now</button>
-</div>
-<div class="controls">
-  <label>Flash when ≤ <input type="number" id="flash" value="30" min="0" max="300"> s away</label>
-  <label>Room light (simulated) <input type="range" id="ambient" min="0" max="100" value="100"> <span id="ambv">100 %</span></label>
-  <label>Darkest screen <input type="number" id="dimmin" value="10" min="1" max="100"> %</label>
-</div>
-
-<div class="wrap"><div id="screen"></div></div>
-<div class="hint">Brightness now: <code id="brt"></code></div>
-<h1 style="margin-top:18px">Debug</h1>
-<pre id="debug">…</pre>
+<div id="sheet" hidden><div class="panel">
+  <h2>Settings</h2>
+  <label>Favourites (one per line, name or stop ID, max 10)<textarea id="favs" rows="6" autocapitalize="off" autocorrect="off" spellcheck="false"></textarea></label>
+  <div class="modes">
+    <label><input type="checkbox" id="subway"> U-Bahn</label>
+    <label><input type="checkbox" id="suburban"> S-Bahn</label>
+    <label><input type="checkbox" id="bus"> Bus</label>
+    <label><input type="checkbox" id="tram"> Tram</label>
+    <label><input type="checkbox" id="regional"> Regional</label>
+  </div>
+  <label>Flash when ≤ <input type="number" id="flash" min="0" max="300" inputmode="numeric"> s away</label>
+  <button id="done">Save</button>
+</div></div>
 
 <script>
 const BASE = 'https://v6.bvg.transport.rest';
@@ -81,12 +91,18 @@ const $ = id => document.getElementById(id);
 const pad = n => String(n).padStart(2, '0');
 const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 
+// ---- settings (saved on this device) ----
+const MODES = ['subway','suburban','bus','tram','regional'];
+const DEF = {favs:'U Rathaus Schöneberg\nNordische Botschaften\nU Nollendorfplatz\nU Innsbrucker Platz\nKaisereiche', subway:1, suburban:0, bus:1, tram:0, regional:0, flash:30};
+let cfg = Object.assign({}, DEF);
+try { Object.assign(cfg, JSON.parse(localStorage.getItem('bvg') || '{}')); } catch (e) {}
+const saveCfg = () => { try { localStorage.setItem('bvg', JSON.stringify(cfg)); } catch (e) {} };
+
 let stopId = null, stopName = '', stopQuery = '';
-let deps = [];                 // {line, dir, when_s, delay, cancelled, bearing}
+let deps = [];
 let statusText = 'Starte ...';
 let weather = {temp: null, code: -1, text: ''};
 let coords = {lat: 52.4833, lon: 13.3420};
-let blinkOn = false;
 
 function berlinNow() {
   const parts = new Intl.DateTimeFormat('de-DE', {timeZone:'Europe/Berlin', hour:'2-digit', minute:'2-digit', second:'2-digit', hourCycle:'h23'}).formatToParts(new Date());
@@ -114,7 +130,7 @@ function wmoText(c) {
 
 const CLOUD = 'M7 18a4 4 0 1 1 1-7.9A5.5 5.5 0 0 1 18.5 11 3.5 3.5 0 0 1 18 18H7z';
 function weatherIcon(code) {
-  const svg = inner => `<svg class="ic" width="16" height="16" viewBox="0 0 24 24">${inner}</svg>`;
+  const svg = inner => `<svg class="ic" width="18" height="18" viewBox="0 0 24 24">${inner}</svg>`;
   if (code === 0 || code === 1) return svg('<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M18.4 5.6L17 7M7 17l-1.4 1.4"/>');
   if (code === 45 || code === 48) return svg('<path d="M4 9h16M6 13h12M4 17h16"/>');
   if ((code >= 51 && code <= 67) || (code >= 80 && code <= 82)) return svg(`<path d="${CLOUD}" transform="translate(0,-3)"/><path d="M9 20l-1 2M13 20l-1 2M17 20l-1 2"/>`);
@@ -122,15 +138,19 @@ function weatherIcon(code) {
   if (code >= 95) return svg(`<path d="${CLOUD}" transform="translate(0,-3)"/><path d="M12 15l-2 4h4l-2 4"/>`);
   return svg(`<path d="${CLOUD}"/>`);
 }
-const REFRESH = '<svg class="ic" width="13" height="13" viewBox="0 0 24 24"><path d="M20 12a8 8 0 0 1-14 5.3M4 12a8 8 0 0 1 14-5.3M18 3v4h-4M6 21v-4h4"/></svg>';
-function badgeFs(line, compact, bus) { const n = line.length; const base = compact ? (bus ? [14, 9, 9] : [14, 11, 9]) : (bus ? [19, 13, 10] : [19, 15, 12]); return base[n <= 2 ? 0 : n === 3 ? 1 : 2]; }
+const REFRESH = '<svg class="ic" width="14" height="14" viewBox="0 0 24 24"><path d="M20 12a8 8 0 0 1-14 5.3M4 12a8 8 0 0 1 14-5.3M18 3v4h-4M6 21v-4h4"/></svg>';
+const CHEV_L = '<svg class="ic" width="32" height="32" viewBox="0 0 24 24" style="stroke-width:2.4"><path d="M15 4l-8 8 8 8"/></svg>';
+const CHEV_R = '<svg class="ic" width="32" height="32" viewBox="0 0 24 24" style="stroke-width:2.4"><path d="M9 4l8 8-8 8"/></svg>';
+const SLIDERS = '<svg class="ic" width="22" height="22" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>';
+function badgeFs(line, bus) { const n = line.length; const base = bus ? [19, 13, 10] : [19, 15, 12]; return base[n <= 2 ? 0 : n === 3 ? 1 : 2]; }
 function arrowIcon(bearing) {
-  return `<svg class="ic" width="18" height="18" viewBox="0 0 24 24" style="transform:rotate(${bearing}deg);color:#9aa09a"><path d="M12 20V5M6 11l6-6 6 6"/></svg>`;
+  return `<svg class="ic" width="22" height="22" viewBox="0 0 24 24" style="transform:rotate(${bearing}deg);color:#9aa09a"><path d="M12 20V5M6 11l6-6 6 6"/></svg>`;
 }
 
+// ---- stops ----
 const resolved = {};
 let favIndex = 0;
-function favList() { return $('favs').value.split('\n').map(x => x.trim()).filter(Boolean).slice(0, 10); }
+function favList() { return cfg.favs.split('\n').map(x => x.trim()).filter(Boolean).slice(0, 10); }
 async function resolveStop() {
   const list = favList();
   if (!list.length) throw new Error('No station entered');
@@ -153,16 +173,17 @@ async function resolveStop() {
 }
 
 function switchFav(dir) {
-  const n = favList().length;
+  const list = favList(), n = list.length;
   if (n < 2) return;
   favIndex = (favIndex + dir + n) % n;
-  deps = []; statusText = 'Lade ...';
+  deps = []; stopName = ''; stopQuery = list[favIndex]; statusText = 'Lade ...';
+  render();
   loadDepartures();
 }
 
 function buildUrl() {
-  const p = k => $(k).checked ? 'true' : 'false';
-  return `${BASE}/stops/${stopId}/departures?results=12&duration=90&subway=${p('subway')}&suburban=${p('suburban')}` +
+  const p = k => cfg[k] ? 'true' : 'false';
+  return `${BASE}/stops/${stopId}/departures?results=30&duration=90&subway=${p('subway')}&suburban=${p('suburban')}` +
          `&bus=${p('bus')}&tram=${p('tram')}&regional=${p('regional')}&ferry=false&express=false&remarks=false&linesOfStops=false&language=de`;
 }
 
@@ -188,12 +209,11 @@ function bearing(from, to) {
   return (Math.round(deg / 45) * 45 + 360) % 360;
 }
 
-// Same rules as the ESP32 fetch lambda: store departures (seconds since midnight)
 function parse(json) {
   if (!Array.isArray(json.departures)) throw new Error('Response has no "departures" array');
   const out = [];
   for (const dep of json.departures) {
-    if (out.length >= 12) break;
+    if (out.length >= 30) break;
     const when = dep.when || dep.plannedWhen || '';
     if (when.length < 19) continue;
     out.push({
@@ -209,10 +229,9 @@ function parse(json) {
   return out;
 }
 
-// Group the stored departures by line+direction, using the CURRENT time
 function groups() {
   const n = berlinNow(), nowS = n.h * 3600 + n.m * 60 + n.s;
-  const flashS = parseInt($('flash').value, 10) || 0;
+  const flashS = parseInt(cfg.flash, 10) || 0;
   const map = new Map();
   for (const d of deps) {
     let diff = d.when_s - nowS;
@@ -229,75 +248,63 @@ function groups() {
   return {list, n};
 }
 
-function slotHtml(it, first) {
-  if (it.cancelled) return `<div class="slot"><div class="big" style="color:var(--red);font-size:inherit">Entfällt</div><div class="sub">Zugausfall</div></div>`;
+function slotHtml(it) {
+  if (it.cancelled) return `<div class="slot"><div class="big" style="color:var(--red);font-size:18px">Entfällt</div><div class="sub">Zugausfall</div></div>`;
   if (it.diff < 60) return `<div class="slot"><div class="big" style="color:var(--green)">Jetzt</div><div class="sub">Abfahrt</div></div>`;
   const m = Math.floor(it.diff / 60);
-  if (it.delay > 0) return `<div class="slot"><div class="big" style="color:var(--orange)">${m} min</div><div class="sub" style="color:var(--orange)">+${it.delay} min Verspätung</div></div>`;
+  if (it.delay > 0) return `<div class="slot"><div class="big" style="color:var(--orange)">${m}</div><div class="sub" style="color:var(--orange)">min · +${it.delay} spät</div></div>`;
   return `<div class="slot"><div class="big">${m}</div><div class="sub">min</div></div>`;
 }
 
-function slotCompact(it) {
-  if (it.cancelled) return `<div class="slot"><div class="big" style="color:var(--red)">Entfällt</div></div>`;
-  if (it.diff < 60) return `<div class="slot"><div class="big" style="color:var(--green)">Jetzt</div></div>`;
-  const m = Math.floor(it.diff / 60);
-  if (it.delay > 0) return `<div class="slot"><div class="big" style="color:var(--orange)">${m} min +${it.delay}</div></div>`;
-  return `<div class="slot"><div class="big">${m} min</div></div>`;
-}
-
+// ---- render (once per second, only touches the DOM when something changed) ----
+let lastHtml = '';
 function render() {
-  const scr = $('screen');
-  const amb = parseInt($('ambient').value, 10) / 100, mn = (parseInt($('dimmin').value, 10) || 10) / 100;
-  const b = mn + (1 - mn) * amb;
-  scr.style.filter = `brightness(${b})`;
-  $('ambv').textContent = Math.round(amb * 100) + ' %';
-  $('brt').textContent = Math.round(b * 100) + ' %';
-
   const {list, n} = groups();
-  const name = (stopName && !/^\d+$/.test(stopName) ? stopName : 'U Rathaus Schöneberg').replace(/ \(Berlin\)$/, '').replace(/^(S\+U|U|S) /, '');
-  let html = `<div class="abs" style="left:14px;top:8px"><div class="station">${esc(name)}</div></div>`;
-  html += `<div class="abs" style="right:14px;top:9px;display:flex;align-items:center;gap:12px">` +
-          `<div class="wx">${weather.temp === null ? '' : weatherIcon(weather.code) + '<span>' + Math.round(weather.temp) + '°C</span>'}</div><div class="clock">${pad(n.h)}:${pad(n.m)}</div></div>`;
-
-  const compact = list.length >= 3;
-  const cardH = compact ? 48 : 108, gap = compact ? 4 : 6;
-  let y = compact ? 38 : 46;
-  if (!list.length) html += `<div class="abs" style="left:14px;top:${y + 20}px;font-size:18px;color:var(--dim)">${deps.length ? 'Keine weiteren Abfahrten' : ''}</div>`;
+  const name = (stopName && !/^\d+$/.test(stopName) ? stopName : stopQuery).replace(/ \(Berlin\)$/, '').replace(/^(S\+U|U|S) /, '');
+  const nf = favList().length;
+  let html = `<header><div><div class="st">${esc(name)}</div>
+    <div class="wx">${weather.temp === null ? '' : weatherIcon(weather.code) + '<span>' + Math.round(weather.temp) + '°C ' + esc(weather.text) + '</span>'}</div></div>
+    <div class="clk">${pad(n.h)}:${pad(n.m)}</div></header><div id="list">`;
+  if (!list.length) html += `<div class="empty">${deps.length ? 'Keine weiteren Abfahrten' : ''}</div>`;
   for (const g of list) {
     const bc = g.bus ? '#A50482' : lineColor(g.line);
-    html += `<div class="abs card ${compact ? 'compact' : ''} ${g.flash && blinkOn ? 'flash' : ''}" style="top:${y}px;height:${cardH}px">
-      <div class="top"><div class="badge" style="background:${bc};${g.bus ? 'border-radius:50%;' : ''}font-size:${badgeFs(g.line, compact, g.bus)}px;color:${bc.toLowerCase() === '#f0d722' ? '#111' : '#fff'}">${esc(g.line)}</div>
+    html += `<div class="card ${g.flash ? 'flash' : ''}">
+      <div class="top"><div class="badge" style="background:${bc};${g.bus ? 'border-radius:50%;' : ''}font-size:${badgeFs(g.line, g.bus)}px;color:${bc.toLowerCase() === '#f0d722' ? '#111' : '#fff'}">${esc(g.line)}</div>
         <div class="dest">${esc(g.dir)}</div>${arrowIcon(g.bearing)}</div>
-      <div class="slots">${g.items.map((it, i) => compact ? slotCompact(it) : slotHtml(it, i === 0)).join('')}</div></div>`;
-    y += cardH + gap;
+      <div class="slots">${g.items.map(slotHtml).join('')}</div></div>`;
   }
-  html += `<div class="abs foot" style="left:14px;top:300px">${REFRESH}<span>${esc(statusText)}</span></div>`;
-  html += `<div class="abs foot" style="right:14px;top:300px">${favList().length > 1 ? (favIndex + 1) + '/' + favList().length + '&nbsp;&nbsp;&nbsp;' : ''}${esc(weather.text)}</div>`;
-  scr.innerHTML = html;
+  html += `</div><footer><button class="stat" data-a="ref">${REFRESH}<span>${esc(statusText)}</span></button>
+    <div class="pager">${nf > 1 ? `<button data-a="prev" aria-label="Previous">${CHEV_L}</button>${favIndex + 1}/${nf}<button data-a="next" aria-label="Next">${CHEV_R}</button>` : ''}</div>
+    <button class="cfg" data-a="cfg" aria-label="Settings">${SLIDERS}</button></footer>`;
+  if (html !== lastHtml) { lastHtml = html; $('app').innerHTML = html; }
 }
 
+// ---- data loading ----
+let reqId = 0;
 async function loadDepartures() {
+  const my = ++reqId;
   try {
-    let json, url;
-    if (DEMO) { json = demoJson(); url = '(demo data)'; stopName = 'U Rathaus Schöneberg'; stopId = 'demo'; }
+    let json;
+    if (DEMO) { json = demoJson(); stopName = stopQuery = 'U Rathaus Schöneberg'; stopId = 'demo'; }
     else {
       await resolveStop();
-      url = buildUrl();
-      const res = await fetch(url);
-      if (!res.ok) { statusText = 'BVG-API Fehler ' + res.status; $('debug').textContent = url + '\nHTTP ' + res.status; return; }
+      if (my !== reqId) return;
+      const res = await fetch(buildUrl());
+      if (my !== reqId) return;
+      if (!res.ok) { statusText = 'BVG-API Fehler ' + res.status; render(); return; }
       json = await res.json();
+      if (my !== reqId) return;
       const loc = json.departures && json.departures[0] && json.departures[0].stop && json.departures[0].stop.location;
       if (loc) coords = {lat: loc.latitude, lon: loc.longitude};
     }
     deps = parse(json);
     const n = berlinNow();
     statusText = `Aktualisiert ${pad(n.h)}:${pad(n.m)}`;
-    $('debug').textContent = `Stop: ${stopName} (${stopId})\nURL: ${url}\nStored departures: ${deps.length}\n\nFirst departure (raw, without the long stop/destination parts):\n` +
-      JSON.stringify(Object.fromEntries(Object.entries((json.departures || [])[0] || {}).filter(([k]) => !['stop','destination','line'].includes(k))), null, 2);
   } catch (e) {
+    if (my !== reqId) return;
     statusText = 'Keine Verbindung zur BVG-API';
-    $('debug').textContent = 'Error: ' + e.message + '\n\nIf this says "Failed to fetch", the API may be down or blocking requests from this page. Try again in a minute.';
   }
+  render();
 }
 
 async function loadWeather() {
@@ -307,6 +314,7 @@ async function loadWeather() {
     if (!res.ok) return;
     const j = await res.json();
     weather = {temp: j.current.temperature_2m, code: j.current.weather_code, text: wmoText(j.current.weather_code)};
+    render();
   } catch (e) { /* keep old weather */ }
 }
 
@@ -317,22 +325,65 @@ function restart() {
   t1 = setInterval(loadDepartures, 30000);
   t2 = setInterval(loadWeather, 15 * 60000);
 }
-$('go').onclick = () => { favIndex = 0; restart(); };
-$('prev').onclick = () => switchFav(-1);
-$('next').onclick = () => switchFav(1);
-$('favs').onchange = () => { favIndex = 0; deps = []; restart(); };
-document.querySelector('.wrap').onclick = e => { const r = e.currentTarget.getBoundingClientRect(); switchFav((e.clientX - r.left) < r.width * 0.25 ? -1 : 1); };
-['subway','suburban','bus','tram','regional'].forEach(k => $(k).onchange = restart);
-setInterval(() => { blinkOn = !blinkOn; render(); }, 500);
-restart();
-render();
 
-function fitScreen() {
-  const sc = Math.min(2, Math.max(0.5, (window.innerWidth - 28) / 480));
-  document.querySelector('.wrap').style.cssText += `;width:${480 * sc + 4}px;height:${320 * sc + 4}px`;
-  document.getElementById('screen').style.transform = `scale(${sc})`;
+// ---- UI events ----
+$('app').onclick = e => {
+  const a = e.target.closest('[data-a]'), act = a && a.dataset.a;
+  if (act === 'prev') switchFav(-1);
+  else if (act === 'next') switchFav(1);
+  else if (act === 'cfg') openCfg();
+  else if (act === 'ref') loadDepartures();
+  else if (e.target.closest('#list')) { const r = $('list').getBoundingClientRect(); switchFav((e.clientX - r.left) < r.width * 0.25 ? -1 : 1); }
+};
+let tx = 0, ty = 0;
+document.addEventListener('touchstart', e => { tx = e.touches[0].clientX; ty = e.touches[0].clientY; }, {passive:true});
+document.addEventListener('touchend', e => {
+  if (!$('sheet').hidden) return;
+  const dx = e.changedTouches[0].clientX - tx, dy = e.changedTouches[0].clientY - ty;
+  if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.2) switchFav(dx < 0 ? 1 : -1);
+}, {passive:true});
+
+function openCfg() {
+  $('favs').value = cfg.favs;
+  MODES.forEach(k => $(k).checked = !!cfg[k]);
+  $('flash').value = cfg.flash;
+  $('sheet').hidden = false;
 }
-fitScreen(); window.addEventListener('resize', fitScreen);
+$('done').onclick = () => {
+  cfg.favs = $('favs').value;
+  MODES.forEach(k => cfg[k] = $(k).checked ? 1 : 0);
+  cfg.flash = parseInt($('flash').value, 10) || 0;
+  saveCfg();
+  $('sheet').hidden = true;
+  favIndex = 0; deps = []; stopName = ''; stopQuery = favList()[0] || ''; statusText = 'Lade ...';
+  render(); restart();
+};
+
+// keep the screen on and refresh when the app comes back to the foreground
+let wl = null;
+async function keepAwake() { try { wl = await navigator.wakeLock.request('screen'); wl.onrelease = () => { wl = null; }; } catch (e) {} }
+document.addEventListener('click', keepAwake, {once:true});
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') { if (!wl) keepAwake(); loadDepartures(); loadWeather(); }
+});
+
+// home-screen icon + manifest, generated here so the app is a single file
+(function () {
+  const c = document.createElement('canvas'); c.width = c.height = 192;
+  const x = c.getContext('2d');
+  x.fillStyle = '#F0D722'; x.fillRect(0, 0, 192, 192);
+  x.fillStyle = '#111'; x.font = '700 120px system-ui,sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('U', 96, 102);
+  const u = c.toDataURL('image/png');
+  $('icon').href = u;
+  const m = {name:'BVG Abfahrten', short_name:'BVG', display:'standalone', orientation:'portrait', background_color:'#101211', theme_color:'#101211',
+             start_url: location.href.split('#')[0], icons:[{src:u, sizes:'192x192', type:'image/png'}]};
+  $('mf').href = URL.createObjectURL(new Blob([JSON.stringify(m)], {type:'application/manifest+json'}));
+})();
+
+setInterval(render, 1000);
+stopQuery = favList()[0] || '';
+render();
+restart();
 </script>
 </body>
 </html>
