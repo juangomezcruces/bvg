@@ -103,7 +103,7 @@ const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':
 
 // ---- settings (saved on this device) ----
 const MODES = ['tube','rail','bus','tram'];
-const DEF = {favs:'Brixton=940GZZLUBXN\nLoughborough Junction=NR:LGJ\nDenmark Hill=NR:DMK\nLilford Road=490009153E+490009153W\nCamberwell Green=490015298F+490015299L\nEmbankment=940GZZLUEMB\nCharing Cross=940GZZLUCHX\nKing\'s Cross=940GZZLUKSX',
+const DEF = {favs:'Brixton=940GZZLUBXN\nLoughborough Junction=NR:LGJ\nDenmark Hill=NR:DMK\nLilford Road E=490009153E\nLilford Road W=490009153W\nCamberwell Green=490015298F+490015299L\nEmbankment=940GZZLUEMB\nCharing Cross=940GZZLUCHX\nKing\'s Cross=940GZZLUKSX',
              tube:1, rail:1, bus:1, tram:1, flash:60, nrtoken:''};
 let cfg = Object.assign({}, DEF);
 try { Object.assign(cfg, JSON.parse(localStorage.getItem('ldn') || '{}')); } catch (e) {}
