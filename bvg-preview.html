@@ -253,7 +253,11 @@ function slotHtml(it) {
   if (it.cancelled) return `<div class="slot"><div class="big" style="color:var(--red);font-size:18px">Entfällt</div><div class="sub">Zugausfall</div></div>`;
   if (it.diff < 60) return `<div class="slot"><div class="big" style="color:var(--green)">Jetzt</div><div class="sub">Abfahrt</div></div>`;
   const m = Math.floor(it.diff / 60);
-  if (it.delay > 0) return `<div class="slot"><div class="big" style="color:var(--orange)">${m}′<span class="dl">+${it.delay}′</span></div><div class="sub">&nbsp;</div></div>`;
+  if (it.delay > 0) {
+    // delayed: count down to the SCHEDULED time; +N is the delay still to wait. "Due/Jetzt" only when the real arrival is < 1 min.
+    const sched = Math.max(0, Math.floor((it.diff - it.delay * 60) / 60)), left = m - sched;
+    if (left > 0) return `<div class="slot"><div class="big" style="color:var(--orange)">${sched}′<span class="dl">+${left}′</span></div><div class="sub">&nbsp;</div></div>`;
+  }
   return `<div class="slot"><div class="big">${m}′</div><div class="sub">&nbsp;</div></div>`;
 }
 
