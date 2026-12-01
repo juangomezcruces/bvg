@@ -14,7 +14,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
 <style>
-  :root { --bg:#101211; --card:#202420; --card-flash:#5a1f25; --dim:#9aa09a; --green:#8fe3a0; --orange:#ffb35c; --red:#ff7b7b; }
+  :root { --bg:#101211; --card:#202420; --card-flash:#5a1f25; --dim:#9aa09a; --green:#8fe3a0; --orange:#ffb35c; --red:#ff7b7b;
+          --ch:clamp(100px,15dvh,130px); /* height of one departure card */ }
   * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
   html, body { height:100%; margin:0; background:var(--bg); color:#fff; font-family:'Inter',system-ui,sans-serif;
                overscroll-behavior:none; -webkit-user-select:none; user-select:none; -webkit-text-size-adjust:100%; }
@@ -26,9 +27,14 @@
   .st  { font-size:clamp(20px,6vw,28px); font-weight:700; line-height:1.15; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .clk { font-size:clamp(20px,6vw,28px); font-weight:700; line-height:1.15; font-variant-numeric:tabular-nums; }
   .wx  { font-size:15px; color:var(--dim); display:flex; align-items:center; gap:6px; min-height:22px; margin-top:2px; }
-  #list { flex:1; min-height:0; display:flex; flex-direction:column; gap:8px; margin:10px 0; overflow:hidden; }
+
+  /* scrollable list: fixed-height cards, vertical scrolling for the rest */
+  #list { flex:1; min-height:0; display:flex; flex-direction:column; gap:8px; margin:10px 0;
+          overflow-y:auto; overflow-x:hidden; overscroll-behavior:contain; -webkit-overflow-scrolling:touch;
+          touch-action:pan-y; scrollbar-width:none; }
+  #list::-webkit-scrollbar { display:none; }
   .empty { color:var(--dim); font-size:18px; padding:24px 4px; }
-  .card { flex:1 1 0; min-height:0; max-height:150px; background:var(--card); border-radius:16px; padding:10px 14px;
+  .card { flex:0 0 var(--ch); background:var(--card); border-radius:16px; padding:10px 14px;
           display:flex; flex-direction:column; justify-content:space-between; overflow:hidden; }
   .card.flash { animation:fl 1s steps(1) infinite; }
   @keyframes fl { 0% { background:var(--card-flash); } 50% { background:var(--card); } }
@@ -52,7 +58,7 @@
   footer .pager { gap:4px; font-size:15px; font-weight:600; color:#fff; }
   footer .pager button { padding:8px 16px; min-width:56px; min-height:52px; justify-content:center; color:#fff; }
   svg { display:block; flex:none; } .ic { stroke:currentColor; fill:none; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
-  @media (max-height:720px) { .card { padding:6px 12px; } .sub { display:none; } .big { font-size:22px; } .badge { width:36px; height:36px; } }
+  @media (max-height:720px) { :root { --ch:clamp(84px,14dvh,100px); } .card { padding:6px 12px; } .sub { display:none; } .big { font-size:22px; } .badge { width:36px; height:36px; } }
 
   #sheet { position:fixed; inset:0; background:rgba(0,0,0,.75); display:flex; align-items:flex-end; z-index:10; }
   #sheet[hidden] { display:none; }
@@ -88,6 +94,7 @@
 <script>
 const BASE = 'https://v6.bvg.transport.rest';
 const DEMO = location.hash === '#demo';
+const MAX_GROUPS = 10;   // max number of line/direction cards in the scrollable list
 const $ = id => document.getElementById(id);
 const pad = n => String(n).padStart(2, '0');
 const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -178,13 +185,15 @@ function switchFav(dir) {
   if (n < 2) return;
   favIndex = (favIndex + dir + n) % n;
   deps = []; stopName = ''; stopQuery = list[favIndex]; statusText = 'Lade ...';
-  render();
+  scrollReset = true;
+  render(true);
   loadDepartures();
 }
 
 function buildUrl() {
   const p = k => cfg[k] ? 'true' : 'false';
-  return `${BASE}/stops/${stopId}/departures?results=30&duration=90&subway=${p('subway')}&suburban=${p('suburban')}` +
+  // more results / longer window so that up to 10 line+direction groups can be filled
+  return `${BASE}/stops/${stopId}/departures?results=60&duration=120&subway=${p('subway')}&suburban=${p('suburban')}` +
          `&bus=${p('bus')}&tram=${p('tram')}&regional=${p('regional')}&ferry=false&express=false&remarks=false&linesOfStops=false&language=de`;
 }
 
@@ -192,15 +201,18 @@ function demoJson() {
   const n = berlinNow(), base = n.h * 3600 + n.m * 60 + n.s;
   const stop = {location: {latitude: 52.483331, longitude: 13.341988}};
   const INN = {location: {latitude: 52.478099, longitude: 13.342878}}, NOL = {location: {latitude: 52.499646, longitude: 13.353826}};
-  const mk = (off, dir, dest, extra) => {
+  const mk = (off, dir, dest, extra, line) => {
     const t = (base + off) % 86400;
     const w = `2026-11-29T${pad(Math.floor(t / 3600))}:${pad(Math.floor(t % 3600 / 60))}:${pad(t % 60)}+01:00`;
-    return Object.assign({when: w, plannedWhen: w, delay: null, direction: dir, line: {name: 'U4'}, stop, destination: dest}, extra || {});
+    return Object.assign({when: w, plannedWhen: w, delay: null, direction: dir, line: {name: line || 'U4', product: line && line[0] !== 'U' ? 'bus' : 'subway'}, stop, destination: dest}, extra || {});
   };
+  // extra demo bus lines so the list has enough cards to scroll
+  const busLines = ['104', '246', '248', 'M46', 'N7', '181', '187', '106'];
+  const buses = busLines.map((l, i) => mk(120 + i * 70, 'Ziel ' + l, i % 2 ? NOL : INN, null, l));
   return {departures: [
     mk(45, 'Innsbrucker Platz', INN), mk(190, 'Nollendorfplatz', NOL, {delay: 120}),
     mk(330, 'Innsbrucker Platz', INN), mk(540, 'Nollendorfplatz', NOL, {cancelled: true}),
-    mk(800, 'Innsbrucker Platz', INN), mk(1010, 'Nollendorfplatz', NOL)]};
+    mk(800, 'Innsbrucker Platz', INN), mk(1010, 'Nollendorfplatz', NOL)].concat(buses)};
 }
 
 function bearing(from, to) {
@@ -214,7 +226,7 @@ function parse(json) {
   if (!Array.isArray(json.departures)) throw new Error('Response has no "departures" array');
   const out = [];
   for (const dep of json.departures) {
-    if (out.length >= 30) break;
+    if (out.length >= 60) break;
     const when = dep.when || dep.plannedWhen || '';
     if (when.length < 19) continue;
     out.push({
@@ -244,7 +256,7 @@ function groups() {
     const g = map.get(key);
     if (g.items.length < 3) g.items.push({diff, delay: d.delay, cancelled: d.cancelled});
   }
-  const list = [...map.values()].sort((a, b) => a.first - b.first).slice(0, 5);
+  const list = [...map.values()].sort((a, b) => a.first - b.first).slice(0, MAX_GROUPS);
   for (const g of list) g.flash = g.items.some(i => !i.cancelled && i.diff <= flashS);
   return {list, n};
 }
@@ -261,9 +273,18 @@ function slotHtml(it) {
   return `<div class="slot"><div class="big">${m}′</div><div class="sub">&nbsp;</div></div>`;
 }
 
+// ---- scroll handling ----
+// The list is re-rendered via innerHTML, which would reset the scroll position and cancel a
+// running finger/momentum scroll. So: keep scrollTop across renders and postpone the periodic
+// re-render while the user is touching or still scrolling.
+let touching = false, lastScroll = 0, scrollReset = false;
+const isBusy = () => touching || Date.now() - lastScroll < 300;
+document.addEventListener('scroll', () => { lastScroll = Date.now(); }, true);
+
 // ---- render (once per second, only touches the DOM when something changed) ----
 let lastHtml = '';
-function render() {
+function render(force) {
+  if (!force && isBusy()) return;
   const {list, n} = groups();
   const name = (stopName && !/^\d+$/.test(stopName) ? stopName : stopQuery).replace(/ \(Berlin\)$/, '').replace(/^(S\+U|U|S) /, '');
   const nf = favList().length;
@@ -281,7 +302,15 @@ function render() {
   html += `</div><footer><button class="stat" data-a="ref">${REFRESH}<span>${esc(statusText)}</span></button>
     <div class="pager">${nf > 1 ? `<button data-a="prev" aria-label="Previous">${CHEV_L}</button>${favIndex + 1}/${nf}<button data-a="next" aria-label="Next">${CHEV_R}</button>` : ''}</div>
     <button class="cfg" data-a="cfg" aria-label="Settings">${SLIDERS}</button></footer>`;
-  if (html !== lastHtml) { lastHtml = html; $('app').innerHTML = html; }
+  if (html !== lastHtml) {
+    const old = $('list');
+    const top = scrollReset ? 0 : (old ? old.scrollTop : 0);
+    lastHtml = html;
+    $('app').innerHTML = html;
+    const nl = $('list');
+    if (nl) nl.scrollTop = top;
+    scrollReset = false;
+  }
 }
 
 // ---- data loading ----
@@ -341,8 +370,10 @@ $('app').onclick = e => {
   else if (e.target.closest('#list')) { const r = $('list').getBoundingClientRect(); switchFav((e.clientX - r.left) < r.width * 0.25 ? -1 : 1); }
 };
 let tx = 0, ty = 0;
-document.addEventListener('touchstart', e => { tx = e.touches[0].clientX; ty = e.touches[0].clientY; }, {passive:true});
+document.addEventListener('touchstart', e => { touching = true; tx = e.touches[0].clientX; ty = e.touches[0].clientY; }, {passive:true});
+document.addEventListener('touchcancel', () => { touching = false; }, {passive:true});
 document.addEventListener('touchend', e => {
+  touching = false;
   if (!$('sheet').hidden) return;
   const dx = e.changedTouches[0].clientX - tx, dy = e.changedTouches[0].clientY - ty;
   if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.2) switchFav(dx < 0 ? 1 : -1);
@@ -361,7 +392,8 @@ $('done').onclick = () => {
   saveCfg();
   $('sheet').hidden = true;
   favIndex = 0; deps = []; stopName = ''; stopQuery = favList()[0] || ''; statusText = 'Lade ...';
-  render(); restart();
+  scrollReset = true;
+  render(true); restart();
 };
 
 // keep the screen on and refresh when the app comes back to the foreground
@@ -385,9 +417,9 @@ document.addEventListener('visibilitychange', () => {
   $('mf').href = URL.createObjectURL(new Blob([JSON.stringify(m)], {type:'application/manifest+json'}));
 })();
 
-setInterval(render, 1000);
+setInterval(() => render(), 1000);
 stopQuery = favList()[0] || '';
-render();
+render(true);
 restart();
 </script>
 </body>
