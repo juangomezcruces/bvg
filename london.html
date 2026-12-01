@@ -14,7 +14,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
 <style>
-  :root { --bg:#101211; --card:#202420; --card-flash:#5a1f25; --dim:#9aa09a; --green:#8fe3a0; --orange:#ffb35c; --red:#ff7b7b; }
+  :root { --bg:#101211; --card:#202420; --card-flash:#5a1f25; --dim:#9aa09a; --green:#8fe3a0; --orange:#ffb35c; --red:#ff7b7b;
+          --ch:clamp(100px,15dvh,130px); /* height of one departure card */ }
   * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
   html, body { height:100%; margin:0; background:var(--bg); color:#fff; font-family:'Inter',system-ui,sans-serif;
                overscroll-behavior:none; -webkit-user-select:none; user-select:none; -webkit-text-size-adjust:100%; }
@@ -26,9 +27,14 @@
   .st  { font-size:clamp(20px,6vw,28px); font-weight:700; line-height:1.15; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .clk { font-size:clamp(20px,6vw,28px); font-weight:700; line-height:1.15; font-variant-numeric:tabular-nums; }
   .wx  { font-size:15px; color:var(--dim); display:flex; align-items:center; gap:6px; min-height:22px; margin-top:2px; }
-  #list { flex:1; min-height:0; display:flex; flex-direction:column; gap:8px; margin:10px 0; overflow:hidden; }
+
+  /* scrollable list: fixed-height cards, vertical scrolling for the rest */
+  #list { flex:1; min-height:0; display:flex; flex-direction:column; gap:8px; margin:10px 0;
+          overflow-y:auto; overflow-x:hidden; overscroll-behavior:contain; -webkit-overflow-scrolling:touch;
+          touch-action:pan-y; scrollbar-width:none; }
+  #list::-webkit-scrollbar { display:none; }
   .empty { color:var(--dim); font-size:18px; padding:24px 4px; }
-  .card { flex:1 1 0; min-height:0; max-height:150px; background:var(--card); border-radius:16px; padding:10px 14px;
+  .card { flex:0 0 var(--ch); background:var(--card); border-radius:16px; padding:10px 14px;
           display:flex; flex-direction:column; justify-content:space-between; overflow:hidden; }
   .card.flash { animation:fl 1s steps(1) infinite; }
   @keyframes fl { 0% { background:var(--card-flash); } 50% { background:var(--card); } }
@@ -52,7 +58,7 @@
   footer .pager { gap:4px; font-size:15px; font-weight:600; color:#fff; }
   footer .pager button { padding:8px 16px; min-width:56px; min-height:52px; justify-content:center; color:#fff; }
   svg { display:block; flex:none; } .ic { stroke:currentColor; fill:none; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
-  @media (max-height:720px) { .card { padding:6px 12px; } .sub { display:none; } .big { font-size:22px; } .badge { width:36px; height:36px; } }
+  @media (max-height:720px) { :root { --ch:clamp(84px,14dvh,100px); } .card { padding:6px 12px; } .sub { display:none; } .big { font-size:22px; } .badge { width:36px; height:36px; } }
 
   #sheet { position:fixed; inset:0; background:rgba(0,0,0,.75); display:flex; align-items:flex-end; z-index:10; }
   #sheet[hidden] { display:none; }
@@ -90,6 +96,7 @@
 <script>
 const BASE = 'https://api.tfl.gov.uk';
 const DEMO = location.hash === '#demo';
+const MAX_GROUPS = 10;   // max number of line/destination cards in the scrollable list
 const $ = id => document.getElementById(id);
 const pad = n => String(n).padStart(2, '0');
 const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -201,7 +208,8 @@ function switchFav(dir) {
   if (n < 2) return;
   favIndex = (favIndex + dir + n) % n;
   deps = []; loaded = false; stopName = ''; stopQuery = list[favIndex]; statusText = 'Loading ...';
-  render();
+  scrollReset = true;
+  render(true);
   loadDepartures();
 }
 
@@ -215,7 +223,9 @@ function demoPredictions(label) {
   if (L.includes('denmark')) return [P('NR:LO','nr','Clapham Junction',170),P('NR:SE','nr','London Victoria',230,'',4),P('NR:LO','nr','Highbury & Islington',410),P('NR:TL','nr','Bedford',520),P('NR:SE','nr','Dartford',700),P('NR:LO','nr','Clapham Junction',770)];
   if (L.includes('lilford')) return [P('45','bus','Camberwell Green',140,'45'),P('345','bus','Peckham',240,'45'),P('35','bus','Shoreditch',300,'45'),P('45','bus','Camberwell Green',560,'45'),P('345','bus','South Kensington',90,'225'),P('45','bus','Morden',420,'225'),P('345','bus','Peckham',700,'45')];
   if (L.includes('camberwell')) return [P('68','bus','Euston',40,'0'),P('176','bus','Tottenham Court Road',75,'0'),P('171','bus','Elephant & Castle',360,'0'),P('12','bus','Oxford Circus',540,'0'),P('N136','bus','Oxford Circus',200,'0'),P('68','bus','Euston',320,'0')];
-  if (L.includes('embankment')) return [P('District','tube','Upminster'+U,60),P('Circle','tube','Hammersmith (H&C Line)'+U,150),P('Northern','tube','Edgware'+U,210),P('Bakerloo','tube','Harrow & Wealdstone'+U,260),P('Northern','tube','Morden'+U,330),P('District','tube','Upminster'+U,420),P('Northern','tube','Edgware'+U,540)];
+  // Embankment has extra destinations so the list is long enough to scroll
+  if (L.includes('embankment')) return [P('District','tube','Upminster'+U,60),P('Circle','tube','Hammersmith (H&C Line)'+U,150),P('Northern','tube','Edgware'+U,210),P('Bakerloo','tube','Harrow & Wealdstone'+U,260),P('Northern','tube','Morden'+U,330),P('District','tube','Upminster'+U,420),P('Northern','tube','Edgware'+U,540),
+    P('District','tube','Wimbledon'+U,100),P('District','tube','Richmond'+U,180),P('Circle','tube','Edgware Road (Circle Line)'+U,280),P('Northern','tube','High Barnet'+U,360),P('Bakerloo','tube','Elephant & Castle'+U,450),P('District','tube','Ealing Broadway'+U,500)];
   if (L.includes('charing')) return [P('Northern','tube','Edgware'+U,45),P('Bakerloo','tube','Elephant & Castle'+U,130),P('Northern','tube','Kennington'+U,250),P('Bakerloo','tube','Harrow & Wealdstone'+U,300)];
   if (L.includes('king')) return [P('Victoria','tube','Brixton'+U,60),P('Piccadilly','tube','Heathrow Terminal 5'+U,140),P('Northern','tube','Morden'+U,190),P('Metropolitan','tube','Aldgate'+U,260),P('Circle','tube','Hammersmith (H&C Line)'+U,330),P('Hammersmith & City','tube','Barking'+U,420)];
   return [P('Victoria','tube','Brixton'+U,100)];
@@ -265,7 +275,7 @@ function groups() {
     const g = map.get(key);
     if (g.items.length < 3) g.items.push({diff, delay: d.delay});
   }
-  const list = [...map.values()].sort((a, b) => a.first - b.first).slice(0, 5);
+  const list = [...map.values()].sort((a, b) => a.first - b.first).slice(0, MAX_GROUPS);
   for (const g of list) g.flash = g.items.some(i => i.diff <= flashS);
   return {list, n};
 }
@@ -281,9 +291,18 @@ function slotHtml(it) {
   return `<div class="slot"><div class="big">${m}′</div><div class="sub">&nbsp;</div></div>`;
 }
 
+// ---- scroll handling ----
+// The list is re-rendered via innerHTML, which would reset the scroll position and cancel a
+// running finger/momentum scroll. So: keep scrollTop across renders and postpone the periodic
+// re-render while the user is touching or still scrolling.
+let touching = false, lastScroll = 0, scrollReset = false;
+const isBusy = () => touching || Date.now() - lastScroll < 300;
+document.addEventListener('scroll', () => { lastScroll = Date.now(); }, true);
+
 // ---- render (once per second, only touches the DOM when something changed) ----
 let lastHtml = '';
-function render() {
+function render(force) {
+  if (!force && isBusy()) return;
   const {list, n} = groups();
   const name = cleanName(stopName) || cleanName(parseSpec(stopQuery || '').label) || 'London';
   const nf = favList().length;
@@ -301,7 +320,15 @@ function render() {
   html += `</div><footer><button class="stat" data-a="ref">${REFRESH}<span>${esc(statusText)}</span></button>
     <div class="pager">${nf > 1 ? `<button data-a="prev" aria-label="Previous">${CHEV_L}</button>${favIndex + 1}/${nf}<button data-a="next" aria-label="Next">${CHEV_R}</button>` : ''}</div>
     <button class="cfg" data-a="cfg" aria-label="Settings">${SLIDERS}</button></footer>`;
-  if (html !== lastHtml) { lastHtml = html; $('app').innerHTML = html; }
+  if (html !== lastHtml) {
+    const old = $('list');
+    const top = scrollReset ? 0 : (old ? old.scrollTop : 0);
+    lastHtml = html;
+    $('app').innerHTML = html;
+    const nl = $('list');
+    if (nl) nl.scrollTop = top;
+    scrollReset = false;
+  }
 }
 
 // ---- data loading ----
@@ -311,7 +338,7 @@ async function loadNR(crs) {
   const BASES = ['https://huxley2.azurewebsites.net', 'https://mobicianrail.azurewebsites.net'];
   let j = null, problems = [];
   for (const base of BASES) {            // the public Huxley servers are unreliable: try the next one
-    const url = `${base}/departures/${crs}/8?expand=false` + (cfg.nrtoken ? `&accessToken=${encodeURIComponent(cfg.nrtoken)}` : '');
+    const url = `${base}/departures/${crs}/15?expand=false` + (cfg.nrtoken ? `&accessToken=${encodeURIComponent(cfg.nrtoken)}` : '');   // 15 services so up to 10 cards can fill
     try {
       const res = await fetch(url);
       if (!res.ok) { problems.push(`${base}: HTTP ${res.status}`); continue; }
@@ -406,8 +433,10 @@ $('app').onclick = e => {
   else if (e.target.closest('#list')) { const r = $('list').getBoundingClientRect(); switchFav((e.clientX - r.left) < r.width * 0.25 ? -1 : 1); }
 };
 let tx = 0, ty = 0;
-document.addEventListener('touchstart', e => { tx = e.touches[0].clientX; ty = e.touches[0].clientY; }, {passive:true});
+document.addEventListener('touchstart', e => { touching = true; tx = e.touches[0].clientX; ty = e.touches[0].clientY; }, {passive:true});
+document.addEventListener('touchcancel', () => { touching = false; }, {passive:true});
 document.addEventListener('touchend', e => {
+  touching = false;
   if (!$('sheet').hidden) return;
   const dx = e.changedTouches[0].clientX - tx, dy = e.changedTouches[0].clientY - ty;
   if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.2) switchFav(dx < 0 ? 1 : -1);
@@ -428,7 +457,8 @@ $('done').onclick = () => {
   saveCfg();
   $('sheet').hidden = true;
   favIndex = 0; deps = []; loaded = false; stopName = ''; stopQuery = favList()[0] || ''; statusText = 'Loading ...';
-  render(); restart();
+  scrollReset = true;
+  render(true); restart();
 };
 
 // keep the screen on and refresh when the app comes back to the foreground
@@ -452,9 +482,9 @@ document.addEventListener('visibilitychange', () => {
   $('mf').href = URL.createObjectURL(new Blob([JSON.stringify(m)], {type:'application/manifest+json'}));
 })();
 
-setInterval(render, 1000);
+setInterval(() => render(), 1000);
 stopQuery = favList()[0] || '';
-render();
+render(true);
 restart();
 </script>
 </body>
