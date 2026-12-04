@@ -367,12 +367,22 @@ function getPosition() {
   });
 }
 async function findNearest(lat, lon) {
-  const res = await api(`/stops/nearby?latitude=${lat}&longitude=${lon}&results=8&distance=1500&stops=true&poi=false&linesOfStops=false`);
-  if (!res.ok) throw new Error('HTTP ' + res.status);
-  const arr = await res.json();
-  const want = MODES.filter(k => cfg[k]);
-  const s = arr.find(x => x.id && (x.type === 'stop' || x.type === 'station') && (!x.products || want.some(k => x.products[k])));
-  return s ? {id: s.id, name: s.name} : null;
+  // try several variants: the full query, then a minimal one, then the /locations/nearby route
+  const q = `latitude=${lat}&longitude=${lon}`;
+  const tries = [`/stops/nearby?${q}&results=8&distance=1500&stops=true&poi=false&linesOfStops=false`, `/stops/nearby?${q}&results=8`, `/locations/nearby?${q}&results=8&distance=1500&poi=false`];
+  let err = 'no response';
+  for (const u of tries) {
+    try {
+      const res = await api(u);
+      if (!res.ok) { err = 'HTTP ' + res.status + ' ' + u.split('?')[0]; continue; }
+      const arr = await res.json();
+      if (!Array.isArray(arr)) { err = 'unexpected reply'; continue; }
+      const want = MODES.filter(k => cfg[k]);
+      const s = arr.find(x => x.id && (x.type === 'stop' || x.type === 'station') && (!x.products || want.some(k => x.products[k]))) || arr.find(x => x.id && (x.type === 'stop' || x.type === 'station'));
+      return s ? {id: s.id, name: s.name} : null;
+    } catch (e) { err = e.message; }
+  }
+  throw new Error(err);
 }
 
 async function locate() {
@@ -384,7 +394,7 @@ async function locate() {
     catch (e) { statusText = e.code === 1 ? 'Standort nicht erlaubt' : e.code === -1 ? 'Standort braucht https' : 'Location unavailable'; nearBusy = false; render(); return; }
     let n;
     try { n = await findNearest(c.latitude, c.longitude); }
-    catch (e) { statusText = 'Haltestellensuche fehlgeschlagen'; $('dbg') && ($('dbg').textContent = 'Nearest stop: ' + e.message); nearBusy = false; render(); return; }
+    catch (e) { statusText = 'Haltestellensuche fehlgeschlagen (' + String(e.message).slice(0, 40) + ')'; $('dbg') && ($('dbg').textContent = 'Nearest stop: ' + e.message); nearBusy = false; render(); return; }
     if (!n) { statusText = 'Keine Haltestelle in der Nähe'; nearBusy = false; render(); return; }
     nearby = n;
     Object.assign(coords, {lat: c.latitude, lon: c.longitude});
