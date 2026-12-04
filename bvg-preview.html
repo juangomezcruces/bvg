@@ -89,9 +89,9 @@
 </div></div>
 
 <script>
-// Primary API plus a backup with the same endpoints and stop IDs (VBB). If one fails (network error,
+// Primary API (VBB, covers all of BVG) plus a backup with the same endpoints and stop IDs (BVG). If one fails (network error,
 // HTTP 5xx/429, timeout) the next is tried; the one that worked is tried first next time.
-const BASES = ['https://v6.bvg.transport.rest', 'https://v6.vbb.transport.rest'];
+const BASES = ['https://v6.vbb.transport.rest', 'https://v6.bvg.transport.rest'];
 let baseIdx = 0, usedBackup = false;
 async function api(path) {
   let last = null;
@@ -326,7 +326,7 @@ async function loadDepartures() {
     }
     deps = parse(json);
     const n = berlinNow();
-    statusText = `Aktualisiert ${pad(n.h)}:${pad(n.m)}` + (usedBackup ? ' · Ersatz-Server' : '');
+    statusText = `Aktualisiert ${pad(n.h)}:${pad(n.m)}` + (usedBackup ? ' · Ersatz-Server (BVG)' : '');
   } catch (e) {
     if (my !== reqId) return;
     statusText = 'Keine Verbindung zur BVG-API';
