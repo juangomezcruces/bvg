@@ -29,7 +29,7 @@
   .wx  { font-size:15px; color:var(--dim); display:flex; align-items:center; gap:6px; min-height:22px; margin-top:2px; }
 
   /* scrollable list: fixed-height cards, vertical scrolling for the rest */
-  #list { flex:1; min-height:0; display:flex; flex-direction:column; gap:8px; margin:10px 0;
+  #list { flex:1; min-height:0; display:flex; flex-direction:column; gap:8px; margin:10px 0; position:relative;
           overflow-y:auto; overflow-x:hidden; overscroll-behavior:contain; -webkit-overflow-scrolling:touch;
           touch-action:pan-y; scrollbar-width:none; }
   #list::-webkit-scrollbar { display:none; }
@@ -59,6 +59,32 @@
   footer .pager button { padding:8px 16px; min-width:56px; min-height:52px; justify-content:center; color:#fff; }
   svg { display:block; flex:none; } .ic { stroke:currentColor; fill:none; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
   @media (max-height:720px) { :root { --ch:clamp(88px,14.5dvh,104px); } .card { padding:6px 12px; } .sub { display:none; } .big { font-size:20px; } .badge { width:42px; height:42px; } }
+
+  /* past departures: sit above the list, only visible after scrolling up */
+  .pasthd { flex:none; display:flex; align-items:center; gap:10px; color:#6f766f; font-size:12px; letter-spacing:.08em; text-transform:uppercase; padding:2px 4px; }
+  .pasthd::before, .pasthd::after { content:""; flex:1; height:1px; background:#2c312c; }
+  .card.past { flex:0 0 auto; height:64px; flex-direction:row; align-items:center; justify-content:flex-start; gap:12px; padding:0 14px;
+               background:transparent; border:1.5px dashed #343a34; }
+  .card.past .badge { width:40px; height:40px; border-radius:10px; filter:grayscale(.6) brightness(.7); }
+  .card.past .dest { color:#8a918a; font-size:clamp(15px,4.4vw,18px); font-weight:600; }
+  .ago { flex:none; font-size:15px; font-weight:600; font-style:italic; color:#7d847d; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  #spacer { flex:none; }
+  @media (max-height:720px) { .card.past { height:52px; } .card.past .badge { width:34px; height:34px; } }
+
+  /* alerts screen */
+  .achip { background:#3a2a10; border:0; color:var(--orange); font:inherit; font-size:14px; font-weight:700; padding:2px 8px 2px 6px; border-radius:10px; display:flex; align-items:center; gap:4px; cursor:pointer; }
+  .stw { display:inline-flex; align-items:center; gap:8px; color:var(--orange); }
+  .alerts { flex:1; min-height:0; display:flex; flex-direction:column; gap:10px; margin:10px 0; overflow-y:auto; overscroll-behavior:contain;
+            -webkit-overflow-scrolling:touch; touch-action:pan-y; scrollbar-width:none; }
+  .alerts::-webkit-scrollbar { display:none; }
+  .alert { flex:none; background:#2b2112; border:1px solid #6b4a14; border-radius:16px; padding:12px 14px; }
+  .alert h3 { margin:0 0 6px; display:flex; align-items:flex-start; gap:8px; color:var(--orange); font-size:17px; line-height:1.25; }
+  .alert h3 svg { margin-top:2px; }
+  .alert p { margin:0 0 10px; color:#ddd6c8; font-size:14px; line-height:1.4; white-space:pre-line; }
+  .alert .meta { display:flex; flex-wrap:wrap; align-items:center; gap:6px; font-size:12px; color:var(--dim); }
+  .lb { min-width:26px; height:22px; padding:0 7px; border-radius:7px; display:inline-flex; align-items:center; justify-content:center; font-weight:700; font-size:12px; }
+  .chip { padding:2px 9px; border-radius:999px; background:#00000050; color:#c9c3b6; }
+  .until { margin-left:auto; }
 
   #sheet { position:fixed; inset:0; background:rgba(0,0,0,.75); display:flex; align-items:flex-end; z-index:10; }
   #sheet[hidden] { display:none; }
@@ -93,8 +119,10 @@
 
 <script>
 const BASE = 'https://v6.bvg.transport.rest';
-const DEMO = location.hash === '#demo';
+const DEMO = location.hash.indexOf('#demo') === 0;          // #demo = fake data incl. alerts, #demo-noalerts = fake data without alerts
+const DEMO_NOALERTS = location.hash === '#demo-noalerts';
 const MAX_GROUPS = 10;   // max number of line/direction cards in the scrollable list
+const MAX_PAST = 5;      // how many already departed trips are kept above the list (visible after scrolling up)
 const $ = id => document.getElementById(id);
 const pad = n => String(n).padStart(2, '0');
 const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -111,6 +139,7 @@ let deps = [];
 let statusText = 'Starte ...';
 let weather = {temp: null, code: -1, text: ''};
 let coords = {lat: 52.4833, lon: 13.3420};
+let alerts = [];   // active warnings for the favourite stops: {key, summary, text, until, lines:[[name,isBus]], stops:[name]}
 
 function berlinNow() {
   const parts = new Intl.DateTimeFormat('de-DE', {timeZone:'Europe/Berlin', hour:'2-digit', minute:'2-digit', second:'2-digit', hourCycle:'h23'}).formatToParts(new Date());
@@ -150,6 +179,9 @@ const REFRESH = '<svg class="ic" width="14" height="14" viewBox="0 0 24 24"><pat
 const CHEV_L = '<svg class="ic" width="32" height="32" viewBox="0 0 24 24" style="stroke-width:2.4"><path d="M15 4l-8 8 8 8"/></svg>';
 const CHEV_R = '<svg class="ic" width="32" height="32" viewBox="0 0 24 24" style="stroke-width:2.4"><path d="M9 4l8 8-8 8"/></svg>';
 const SLIDERS = '<svg class="ic" width="22" height="22" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>';
+const warnSvg = z => `<svg class="ic" width="${z}" height="${z}" viewBox="0 0 24 24"><path d="M12 3.5l9.5 17h-19L12 3.5zM12 10v4.5M12 17.6h.01"/></svg>`;
+const WARN_C = warnSvg(14), WARN_M = warnSvg(20), WARN_L = warnSvg(24);
+const WARN_P = `<span style="color:var(--orange);display:flex">${warnSvg(20)}</span>`;
 function badgeFs(line, bus) { const n = line.length; const base = bus ? [25, 17, 14] : [25, 19, 16]; return base[n <= 2 ? 0 : n === 3 ? 1 : 2]; }
 function arrowIcon(bearing) {
   return `<svg class="ic" width="22" height="22" viewBox="0 0 24 24" style="transform:rotate(${bearing}deg);color:#9aa09a"><path d="M12 20V5M6 11l6-6 6 6"/></svg>`;
@@ -159,12 +191,7 @@ function arrowIcon(bearing) {
 const resolved = {};
 let favIndex = 0;
 function favList() { return cfg.favs.split('\n').map(x => x.trim()).filter(Boolean).slice(0, 10); }
-async function resolveStop() {
-  const list = favList();
-  if (!list.length) throw new Error('No station entered');
-  if (favIndex >= list.length) favIndex = 0;
-  const q = list[favIndex];
-  stopQuery = q;
+async function lookupStop(q) {
   if (!resolved[q]) {
     if (/^\d{6,}$/.test(q)) resolved[q] = {id: q, name: q};
     else {
@@ -176,25 +203,62 @@ async function resolveStop() {
       resolved[q] = {id: stop.id, name: stop.name, loc: stop.location ? {lat: stop.location.latitude, lon: stop.location.longitude} : null};
     }
   }
-  stopId = resolved[q].id; stopName = resolved[q].name;
-  if (resolved[q].loc) coords = resolved[q].loc;
+  return resolved[q];
+}
+async function resolveStop() {
+  const list = favList();
+  if (!list.length) throw new Error('No station entered');
+  if (favIndex >= list.length) favIndex = 0;
+  const q = list[favIndex];
+  stopQuery = q;
+  const st = await lookupStop(q);
+  stopId = st.id; stopName = st.name;
+  if (st.loc) coords = st.loc;
 }
 
+const shortName = n => String(n || '').replace(/ \(Berlin\)$/, '').replace(/^(S\+U|U|S) /, '');
+
+// pages: one per favourite stop, plus one alerts page at the end (only while there are alerts)
+const pageCount = () => favList().length + (alerts.length ? 1 : 0);
+const onAlerts = () => alerts.length > 0 && favIndex === favList().length;
+let alertsAt = 0, alertsStamp = '', alertsReq = 0;
+
 function switchFav(dir) {
-  const list = favList(), n = list.length;
-  if (n < 2) return;
-  favIndex = (favIndex + dir + n) % n;
+  const list = favList(), np = pageCount();
+  if (np < 2) return;
+  favIndex = (favIndex + dir + np) % np;
+  scrollReset = true; pastOpen = false;
+  if (onAlerts()) { statusText = alertsStamp ? 'Stand ' + alertsStamp : ''; render(true); return; }
   deps = []; stopName = ''; stopQuery = list[favIndex]; statusText = 'Lade ...';
-  scrollReset = true;
   render(true);
   loadDepartures();
 }
+function goAlerts() {
+  if (!alerts.length) return;
+  favIndex = favList().length; scrollReset = true; pastOpen = false;
+  statusText = alertsStamp ? 'Stand ' + alertsStamp : '';
+  render(true);
+}
 
-function buildUrl() {
+function modeFlags() {
   const p = k => cfg[k] ? 'true' : 'false';
-  // more results / longer window so that up to 10 line+direction groups can be filled
-  return `${BASE}/stops/${stopId}/departures?results=60&duration=120&subway=${p('subway')}&suburban=${p('suburban')}` +
-         `&bus=${p('bus')}&tram=${p('tram')}&regional=${p('regional')}&ferry=false&express=false&remarks=false&linesOfStops=false&language=de`;
+  return `subway=${p('subway')}&suburban=${p('suburban')}&bus=${p('bus')}&tram=${p('tram')}&regional=${p('regional')}&ferry=false&express=false&linesOfStops=false&language=de`;
+}
+// o: {results, duration, when?, remarks?}
+function buildUrl(id, o) {
+  return `${BASE}/stops/${id}/departures?results=${o.results}&duration=${o.duration}` + (o.when ? `&when=${encodeURIComponent(o.when)}` : '') +
+         `&${modeFlags()}&remarks=${o.remarks ? 'true' : 'false'}`;
+}
+
+function demoAlerts() {
+  if (DEMO_NOALERTS) return [];
+  const until = new Date(Date.now() + 36 * 3600e3).toISOString();
+  return [
+    {key: 'd1', summary: 'U4: Zugausfälle wegen Stellwerksstörung', until, lines: [['U4', false]], stops: ['Rathaus Schöneberg', 'Nollendorfplatz'],
+     text: 'Auf der Linie U4 kommt es zwischen Nollendorfplatz und Innsbrucker Platz zu Verspätungen und einzelnen Zugausfällen.\nBitte planen Sie mehr Reisezeit ein.'},
+    {key: 'd2', summary: 'Bus 104: Haltestelle verlegt', until: '', lines: [['104', true]], stops: ['Rathaus Schöneberg'],
+     text: 'Wegen einer Baustelle hält der Bus 104 in Fahrtrichtung Süden an der Ersatzhaltestelle in der Nebenstraße.'}
+  ];
 }
 
 function demoJson() {
@@ -202,17 +266,21 @@ function demoJson() {
   const stop = {location: {latitude: 52.483331, longitude: 13.341988}};
   const INN = {location: {latitude: 52.478099, longitude: 13.342878}}, NOL = {location: {latitude: 52.499646, longitude: 13.353826}};
   const mk = (off, dir, dest, extra, line) => {
-    const t = (base + off) % 86400;
+    const t = (((base + off) % 86400) + 86400) % 86400;
     const w = `2026-11-29T${pad(Math.floor(t / 3600))}:${pad(Math.floor(t % 3600 / 60))}:${pad(t % 60)}+01:00`;
-    return Object.assign({when: w, plannedWhen: w, delay: null, direction: dir, line: {name: line || 'U4', product: line && line[0] !== 'U' ? 'bus' : 'subway'}, stop, destination: dest}, extra || {});
+    return Object.assign({tripId: 'demo|' + (line || 'U4') + '|' + dir + '|' + off, when: w, plannedWhen: w, delay: null, direction: dir,
+      line: {name: line || 'U4', product: line && line[0] !== 'U' ? 'bus' : 'subway'}, stop, destination: dest}, extra || {});
   };
   // extra demo bus lines so the list has enough cards to scroll
   const busLines = ['104', '246', '248', 'M46', 'N7', '181', '187', '106'];
   const buses = busLines.map((l, i) => mk(120 + i * 70, 'Ziel ' + l, i % 2 ? NOL : INN, null, l));
+  // already departed trips (shown after scrolling up)
+  const past = [mk(-150, 'Innsbrucker Platz', INN), mk(-400, 'Nollendorfplatz', NOL), mk(-700, 'Innsbrucker Platz', INN)]
+    .concat(['104', '246', 'M46'].map((l, i) => mk(-(90 + i * 220), 'Ziel ' + l, i % 2 ? NOL : INN, null, l)));
   return {departures: [
     mk(45, 'Innsbrucker Platz', INN), mk(190, 'Nollendorfplatz', NOL, {delay: 120}),
     mk(330, 'Innsbrucker Platz', INN), mk(540, 'Nollendorfplatz', NOL, {cancelled: true}),
-    mk(800, 'Innsbrucker Platz', INN), mk(1010, 'Nollendorfplatz', NOL)].concat(buses)};
+    mk(800, 'Innsbrucker Platz', INN), mk(1010, 'Nollendorfplatz', NOL)].concat(buses).concat(past)};
 }
 
 function bearing(from, to) {
@@ -222,6 +290,9 @@ function bearing(from, to) {
   return (Math.round(deg / 45) * 45 + 360) % 360;
 }
 
+function diffOf(w, nowS) { let d = w - nowS; if (d < -43200) d += 86400; if (d > 43200) d -= 86400; return d; }
+const nowSecs = () => { const n = berlinNow(); return n.h * 3600 + n.m * 60 + n.s; };
+
 function parse(json) {
   if (!Array.isArray(json.departures)) throw new Error('Response has no "departures" array');
   const out = [];
@@ -230,6 +301,7 @@ function parse(json) {
     const when = dep.when || dep.plannedWhen || '';
     if (when.length < 19) continue;
     out.push({
+      key: dep.tripId || (((dep.line && dep.line.name) || '?') + '|' + (dep.direction || '') + '|' + (dep.plannedWhen || when)),
       line: (dep.line && dep.line.name) || '?',
       bus: !!(dep.line && dep.line.product === 'bus'),
       dir: (dep.direction || '').replace(' (Berlin)', ''),
@@ -242,14 +314,33 @@ function parse(json) {
   return out;
 }
 
+// ---- history of departures per stop: every trip we have seen, so that departed ones can be shown above the list ----
+const histByStop = {}, pastDone = {}, pastTries = {};
+const histFor = q => histByStop[q] || (histByStop[q] = new Map());
+function prune(h, nowS) { for (const [k, d] of h) if (diffOf(d.when_s, nowS) < -3600) h.delete(k); }
+function remember(q, list) {
+  const h = histFor(q);
+  for (const d of list) h.set(d.key, d);
+  prune(h, nowSecs());
+}
+// the last MAX_PAST trips that already left (max. 1 h ago), oldest first
+function pastList(q, nowS) {
+  const out = [];
+  for (const d of histFor(q).values()) {
+    if (d.cancelled) continue;
+    const diff = diffOf(d.when_s, nowS);
+    if (diff < -30 && diff >= -3600) out.push(Object.assign({}, d, {ago: -diff}));
+  }
+  out.sort((a, b) => a.ago - b.ago);
+  return out.slice(0, MAX_PAST).reverse();
+}
+
 function groups() {
   const n = berlinNow(), nowS = n.h * 3600 + n.m * 60 + n.s;
   const flashS = parseInt(cfg.flash, 10) || 0;
   const map = new Map();
   for (const d of deps) {
-    let diff = d.when_s - nowS;
-    if (diff < -43200) diff += 86400;
-    if (diff > 43200) diff -= 86400;
+    const diff = diffOf(d.when_s, nowS);
     if (diff < -30) continue;
     const key = d.line + '|' + d.dir;
     if (!map.has(key)) map.set(key, {line: d.line, bus: !!d.bus, dir: d.dir, bearing: d.bearing, items: [], first: diff});
@@ -274,41 +365,117 @@ function slotHtml(it) {
 }
 
 // ---- scroll handling ----
-// The list is re-rendered via innerHTML, which would reset the scroll position and cancel a
-// running finger/momentum scroll. So: keep scrollTop across renders and postpone the periodic
+// The page is re-rendered via innerHTML, which would reset the scroll position and cancel a
+// running finger/momentum scroll. So: keep the scroll position across renders (measured from the first
+// upcoming departure, so the departed trips above it stay put) and postpone the periodic
 // re-render while the user is touching or still scrolling.
 let touching = false, lastScroll = 0, scrollReset = false;
+let pastOpen = false;   // true once the user scrolled up on the current stop; reset whenever the page changes
 const isBusy = () => touching || Date.now() - lastScroll < 300;
 document.addEventListener('scroll', () => { lastScroll = Date.now(); }, true);
+
+const agoText = sec => sec < 60 ? 'gerade eben' : 'vor ' + Math.floor(sec / 60) + '′';
+function untilText(iso) {
+  if (!iso) return '';
+  const t = Date.parse(iso);
+  if (!(t > 0) || t - Date.now() > 400 * 86400e3) return '';
+  return 'bis ' + new Date(t).toLocaleString('de-DE', {timeZone: 'Europe/Berlin', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit'});
+}
+const cleanText = t => String(t || '').replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').trim();
+
+function pastHtml(past) {
+  if (!past.length) return '';
+  return `<div class="pasthd">Bereits abgefahren</div>` + past.map(p => {
+    const bc = p.bus ? '#A50482' : lineColor(p.line);
+    return `<div class="card past"><div class="badge" style="background:${bc};${p.bus ? 'border-radius:50%;' : ''}font-size:${Math.round(badgeFs(p.line, p.bus) * 0.8)}px;color:${bc.toLowerCase() === '#f0d722' ? '#111' : '#fff'}">${esc(p.line)}</div>
+      <div class="dest">${esc(p.dir)}</div><div class="ago">${agoText(p.ago)}</div></div>`;
+  }).join('');
+}
+
+function alertsHtml() {
+  let h = '<div id="alist" class="alerts">';
+  for (const a of alerts) {
+    const body = cleanText(a.text);
+    const title = cleanText(a.summary) || body.split('\n')[0].slice(0, 120);
+    const until = untilText(a.until);
+    h += `<div class="alert"><h3>${WARN_M}<span>${esc(title)}</span></h3>` +
+         (body && body !== title ? `<p>${esc(body.length > 700 ? body.slice(0, 700) + ' …' : body)}</p>` : '') +
+         `<div class="meta">` +
+         a.lines.map(([l, b]) => { const c = b ? '#A50482' : lineColor(l); return `<span class="lb" style="background:${c};color:${c.toLowerCase() === '#f0d722' ? '#111' : '#fff'}">${esc(l)}</span>`; }).join('') +
+         a.stops.map(x => `<span class="chip">${esc(x)}</span>`).join('') +
+         (until ? `<span class="until">${until}</span>` : '') + `</div></div>`;
+  }
+  return h + '</div>';
+}
+
+// lets the list always scroll far enough that the first upcoming departure can sit at the very top,
+// so the departed trips above it stay hidden until the user scrolls up
+function fixSpacer() {
+  const l = $('list'), a = $('anchor'), sp = $('spacer');
+  if (!l || !a || !sp) return;
+  sp.style.height = '0px';
+  sp.style.height = Math.max(0, l.clientHeight - (l.scrollHeight - a.offsetTop)) + 'px';
+}
+window.addEventListener('resize', fixSpacer);
+
+// Called when the user tries to scroll up past the first upcoming departure: only now are the departed trips added.
+// They are inserted straight into the DOM (no full re-render) so a running touch scroll is not interrupted,
+// and the scroll position is shifted so the upcoming departures stay exactly where they were.
+function revealPast() {
+  if (pastOpen || onAlerts()) return;
+  const l = $('list');
+  if (!l) return;
+  const past = pastList(stopQuery, nowSecs());
+  if (!past.length) return;
+  pastOpen = true;
+  const oa = $('anchor');
+  l.insertAdjacentHTML('afterbegin', pastHtml(past));
+  fixSpacer();
+  if (oa) l.scrollTop = oa.offsetTop;
+}
 
 // ---- render (once per second, only touches the DOM when something changed) ----
 let lastHtml = '';
 function render(force) {
   if (!force && isBusy()) return;
   const {list, n} = groups();
-  const name = (stopName && !/^\d+$/.test(stopName) ? stopName : stopQuery).replace(/ \(Berlin\)$/, '').replace(/^(S\+U|U|S) /, '');
-  const nf = favList().length;
-  let html = `<header><div><div class="st">${esc(name)}</div>
-    <div class="wx">${weather.temp === null ? '' : weatherIcon(weather.code) + '<span>' + Math.round(weather.temp) + '°C ' + esc(weather.text) + '</span>'}</div></div>
-    <div class="clk">${pad(n.h)}:${pad(n.m)}</div></header><div id="list">`;
-  if (!list.length) html += `<div class="empty">${deps.length ? 'Keine weiteren Abfahrten' : ''}</div>`;
-  for (const g of list) {
-    const bc = g.bus ? '#A50482' : lineColor(g.line);
-    html += `<div class="card ${g.flash ? 'flash' : ''}">
-      <div class="top"><div class="badge" style="background:${bc};${g.bus ? 'border-radius:50%;' : ''}font-size:${badgeFs(g.line, g.bus)}px;color:${bc.toLowerCase() === '#f0d722' ? '#111' : '#fff'}">${esc(g.line)}</div>
-        <div class="dest">${esc(g.dir)}</div>${arrowIcon(g.bearing)}</div>
-      <div class="slots">${g.items.map(slotHtml).join('')}</div></div>`;
+  const nowS = n.h * 3600 + n.m * 60 + n.s;
+  const onA = onAlerts();
+  const name = shortName(stopName && !/^\d+$/.test(stopName) ? stopName : stopQuery);
+  const np = pageCount();
+  let chip = '';
+  if (!onA && alerts.length) {
+    const sn = shortName(stopName), k = alerts.filter(a => a.stops.includes(sn)).length;
+    if (k) chip = `<button class="achip" data-a="alerts" aria-label="Störungen">${WARN_C}${k}</button>`;
   }
-  html += `</div><footer><button class="stat" data-a="ref">${REFRESH}<span>${esc(statusText)}</span></button>
-    <div class="pager">${nf > 1 ? `<button data-a="prev" aria-label="Previous">${CHEV_L}</button>${favIndex + 1}/${nf}<button data-a="next" aria-label="Next">${CHEV_R}</button>` : ''}</div>
+  let html = `<header><div><div class="st">${onA ? `<span class="stw">${WARN_L}Störungen</span>` : esc(name)}</div>
+    <div class="wx">${weather.temp === null ? '' : weatherIcon(weather.code) + '<span>' + Math.round(weather.temp) + '°C ' + esc(weather.text) + '</span>'}${chip}</div></div>
+    <div class="clk">${pad(n.h)}:${pad(n.m)}</div></header>`;
+  if (onA) html += alertsHtml();
+  else {
+    html += `<div id="list">` + pastHtml(pastOpen ? pastList(stopQuery, nowS) : []);
+    if (!list.length) html += `<div class="empty" id="anchor">${deps.length ? 'Keine weiteren Abfahrten' : ''}</div>`;
+    list.forEach((g, i) => {
+      const bc = g.bus ? '#A50482' : lineColor(g.line);
+      html += `<div class="card ${g.flash ? 'flash' : ''}"${i === 0 ? ' id="anchor"' : ''}>
+        <div class="top"><div class="badge" style="background:${bc};${g.bus ? 'border-radius:50%;' : ''}font-size:${badgeFs(g.line, g.bus)}px;color:${bc.toLowerCase() === '#f0d722' ? '#111' : '#fff'}">${esc(g.line)}</div>
+          <div class="dest">${esc(g.dir)}</div>${arrowIcon(g.bearing)}</div>
+        <div class="slots">${g.items.map(slotHtml).join('')}</div></div>`;
+    });
+    html += `<div id="spacer"></div></div>`;
+  }
+  html += `<footer><button class="stat" data-a="ref">${REFRESH}<span>${esc(statusText)}</span></button>
+    <div class="pager">${np > 1 ? `<button data-a="prev" aria-label="Previous">${CHEV_L}</button>${onA ? WARN_P : favIndex + 1}/${np}<button data-a="next" aria-label="Next">${CHEV_R}</button>` : ''}</div>
     <button class="cfg" data-a="cfg" aria-label="Settings">${SLIDERS}</button></footer>`;
   if (html !== lastHtml) {
-    const old = $('list');
-    const top = scrollReset ? 0 : (old ? old.scrollTop : 0);
+    const old = $('list'), oa = $('anchor'), oal = $('alist');
+    const rel = (old && oa && !scrollReset) ? old.scrollTop - oa.offsetTop : 0;
+    const atop = (oal && !scrollReset) ? oal.scrollTop : 0;
     lastHtml = html;
     $('app').innerHTML = html;
-    const nl = $('list');
-    if (nl) nl.scrollTop = top;
+    const nl = $('list'), na = $('anchor'), nal = $('alist');
+    if (nl && na) { fixSpacer(); nl.scrollTop = na.offsetTop + rel; }
+    if (nal) nal.scrollTop = atop;
     scrollReset = false;
   }
 }
@@ -316,6 +483,7 @@ function render(force) {
 // ---- data loading ----
 let reqId = 0;
 async function loadDepartures() {
+  if (onAlerts()) return;            // alerts page is open: nothing to load for a stop
   const my = ++reqId;
   try {
     let json;
@@ -323,7 +491,7 @@ async function loadDepartures() {
     else {
       await resolveStop();
       if (my !== reqId) return;
-      const res = await fetch(buildUrl());
+      const res = await fetch(buildUrl(stopId, {results: 60, duration: 120}));
       if (my !== reqId) return;
       if (!res.ok) { statusText = 'BVG-API Fehler ' + res.status; render(); return; }
       json = await res.json();
@@ -332,11 +500,83 @@ async function loadDepartures() {
       if (loc) coords = {lat: loc.latitude, lon: loc.longitude};
     }
     deps = parse(json);
+    remember(stopQuery, deps);
     const n = berlinNow();
     statusText = `Aktualisiert ${pad(n.h)}:${pad(n.m)}`;
+    loadPast(stopQuery, stopId);
   } catch (e) {
     if (my !== reqId) return;
     statusText = 'Keine Verbindung zur BVG-API';
+  }
+  render();
+}
+
+// Once per stop: ask the API for the last 40 minutes, so departed trips show up even right after opening the app.
+// (If the API cannot do that, the history simply builds up from what the app sees while it is open.)
+async function loadPast(q, id) {
+  if (DEMO || pastDone[q] || (pastTries[q] || 0) >= 3) return;
+  pastTries[q] = (pastTries[q] || 0) + 1;
+  try {
+    const when = new Date(Date.now() - 40 * 60000).toISOString();
+    const res = await fetch(buildUrl(id, {results: 40, duration: 40, when}));
+    if (!res.ok) return;
+    const list = parse(await res.json());
+    pastDone[q] = true;
+    const h = histFor(q);
+    for (const d of list) if (!h.has(d.key)) h.set(d.key, d);
+    prune(h, nowSecs());
+    render();
+  } catch (e) { /* optional data */ }
+}
+
+// ---- alerts: the departures API returns "warning" remarks (disruptions, construction, ...) per departure ----
+function activeNow(r) {
+  const now = Date.now();
+  if (r.validFrom && Date.parse(r.validFrom) > now + 3600e3) return false;
+  if (r.validUntil && Date.parse(r.validUntil) < now) return false;
+  return true;
+}
+async function loadAlerts() {
+  const my = ++alertsReq;
+  let found;
+  if (DEMO) found = demoAlerts();
+  else {
+    const map = new Map();
+    let ok = 0;
+    for (const q of favList()) {
+      if (my !== alertsReq) return;
+      try {
+        const st = await lookupStop(q);
+        const res = await fetch(buildUrl(st.id, {results: 25, duration: 90, remarks: true}));
+        if (!res.ok) continue;
+        const j = await res.json();
+        ok++;
+        const sn = shortName(st.name);
+        for (const dep of (j.departures || [])) {
+          const ln = dep.line && dep.line.name, bus = !!(dep.line && dep.line.product === 'bus');
+          for (const r of (dep.remarks || [])) {
+            if (r.type !== 'warning' || !(r.summary || r.text) || !activeNow(r)) continue;
+            const key = String(r.id || ((r.summary || '') + '|' + String(r.text || '').slice(0, 80)));
+            let a = map.get(key);
+            if (!a) { a = {key, summary: r.summary || '', text: r.text || '', until: r.validUntil || '', lines: [], stops: []}; map.set(key, a); }
+            if (ln && !a.lines.some(x => x[0] === ln)) a.lines.push([ln, bus]);
+            if (!a.stops.includes(sn)) a.stops.push(sn);
+          }
+        }
+      } catch (e) { /* skip this stop */ }
+    }
+    if (my !== alertsReq) return;
+    if (ok === 0) return;            // offline: keep what we have
+    found = [...map.values()].sort((a, b) => b.stops.length - a.stops.length);
+  }
+  alerts = found;
+  alertsAt = Date.now();
+  const n = berlinNow(); alertsStamp = `${pad(n.h)}:${pad(n.m)}`;
+  if (favIndex >= pageCount()) {     // the alerts page was open and the last alert is gone: back to the first stop
+    favIndex = 0; scrollReset = true; pastOpen = false;
+    deps = []; stopName = ''; stopQuery = favList()[0] || ''; statusText = 'Lade ...';
+    render(true); loadDepartures();
+    return;
   }
   render();
 }
@@ -352,12 +592,13 @@ async function loadWeather() {
   } catch (e) { /* keep old weather */ }
 }
 
-let t1 = null, t2 = null;
+let t1 = null, t2 = null, t3 = null;
 function restart() {
-  clearInterval(t1); clearInterval(t2);
-  loadDepartures().then(loadWeather);
+  clearInterval(t1); clearInterval(t2); clearInterval(t3);
+  loadDepartures().then(loadWeather).then(loadAlerts);
   t1 = setInterval(loadDepartures, 30000);
   t2 = setInterval(loadWeather, 15 * 60000);
+  t3 = setInterval(loadAlerts, 5 * 60000);
 }
 
 // ---- UI events ----
@@ -366,11 +607,25 @@ $('app').onclick = e => {
   if (act === 'prev') switchFav(-1);
   else if (act === 'next') switchFav(1);
   else if (act === 'cfg') openCfg();
-  else if (act === 'ref') loadDepartures();
+  else if (act === 'ref') { if (onAlerts()) loadAlerts(); else loadDepartures(); }
+  else if (act === 'alerts') goAlerts();
   else if (e.target.closest('#list')) { const r = $('list').getBoundingClientRect(); switchFav((e.clientX - r.left) < r.width * 0.25 ? -1 : 1); }
 };
 let tx = 0, ty = 0;
-document.addEventListener('touchstart', e => { touching = true; tx = e.touches[0].clientX; ty = e.touches[0].clientY; }, {passive:true});
+let lastY = 0, pull = 0;
+document.addEventListener('touchstart', e => { touching = true; tx = e.touches[0].clientX; ty = lastY = e.touches[0].clientY; pull = 0; }, {passive:true});
+document.addEventListener('touchmove', e => {
+  const y = e.touches[0].clientY, step = y - lastY;
+  lastY = y;
+  const l = $('list');
+  if (pastOpen || !l || !l.contains(e.target) || l.scrollTop > 0 || step <= 0) { pull = 0; return; }
+  pull += step;                                   // finger moving down at the top of the list = scrolling up
+  if (pull > 14) { pull = 0; revealPast(); }
+}, {passive:true});
+document.addEventListener('wheel', e => {
+  const l = $('list');
+  if (!pastOpen && e.deltaY < 0 && l && l.scrollTop <= 0 && l.contains(e.target)) revealPast();
+}, {passive:true});
 document.addEventListener('touchcancel', () => { touching = false; }, {passive:true});
 document.addEventListener('touchend', e => {
   touching = false;
@@ -391,6 +646,7 @@ $('done').onclick = () => {
   cfg.flash = parseInt($('flash').value, 10) || 0;
   saveCfg();
   $('sheet').hidden = true;
+  alerts = []; pastOpen = false;
   favIndex = 0; deps = []; stopName = ''; stopQuery = favList()[0] || ''; statusText = 'Lade ...';
   scrollReset = true;
   render(true); restart();
@@ -401,7 +657,7 @@ let wl = null;
 async function keepAwake() { try { wl = await navigator.wakeLock.request('screen'); wl.onrelease = () => { wl = null; }; } catch (e) {} }
 document.addEventListener('click', keepAwake, {once:true});
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible') { if (!wl) keepAwake(); loadDepartures(); loadWeather(); }
+  if (document.visibilityState === 'visible') { if (!wl) keepAwake(); loadDepartures(); loadWeather(); if (Date.now() - alertsAt > 120000) loadAlerts(); }
 });
 
 // home-screen icon + manifest, generated here so the app is a single file
