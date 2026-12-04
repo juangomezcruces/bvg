@@ -14,7 +14,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
 <style>
-  :root { --bg:#101211; --card:#202420; --card-flash:#5a1f25; --dim:#9aa09a; --green:#8fe3a0; --orange:#ffb35c; --red:#ff7b7b; }
+  :root { --bg:#101211; --card:#202420; --card-flash:#5a1f25; --dim:#9aa09a; --green:#8fe3a0; --orange:#ffb35c; --red:#ff7b7b;
+          --ch:clamp(100px,15dvh,130px); /* height of one departure card */ }
   * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
   html, body { height:100%; margin:0; background:var(--bg); color:#fff; font-family:'Inter',system-ui,sans-serif;
                overscroll-behavior:none; -webkit-user-select:none; user-select:none; -webkit-text-size-adjust:100%; }
@@ -26,9 +27,14 @@
   .st  { font-size:clamp(20px,6vw,28px); font-weight:700; line-height:1.15; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .clk { font-size:clamp(20px,6vw,28px); font-weight:700; line-height:1.15; font-variant-numeric:tabular-nums; }
   .wx  { font-size:15px; color:var(--dim); display:flex; align-items:center; gap:6px; min-height:22px; margin-top:2px; }
-  #list { flex:1; min-height:0; display:flex; flex-direction:column; gap:8px; margin:10px 0; overflow:hidden; }
+
+  /* scrollable list: fixed-height cards, vertical scrolling for the rest */
+  #list { flex:1; min-height:0; display:flex; flex-direction:column; gap:8px; margin:10px 0;
+          overflow-y:auto; overflow-x:hidden; overscroll-behavior:contain; -webkit-overflow-scrolling:touch;
+          touch-action:pan-y; scrollbar-width:none; }
+  #list::-webkit-scrollbar { display:none; }
   .empty { color:var(--dim); font-size:18px; padding:24px 4px; }
-  .card { flex:1 1 0; min-height:0; max-height:150px; background:var(--card); border-radius:16px; padding:10px 14px;
+  .card { flex:0 0 var(--ch); background:var(--card); border-radius:16px; padding:10px 14px;
           display:flex; flex-direction:column; justify-content:space-between; overflow:hidden; }
   .card.flash { animation:fl 1s steps(1) infinite; }
   @keyframes fl { 0% { background:var(--card-flash); } 50% { background:var(--card); } }
@@ -48,13 +54,11 @@
   footer button { background:none; border:0; color:inherit; font:inherit; padding:12px; cursor:pointer; display:flex; align-items:center; gap:6px; }
   footer .stat { justify-content:flex-start; padding-left:0; }
   footer .stat span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  footer .loc { flex:none; padding:12px 8px; }
-  footer .loc.on { color:var(--green); }
   footer .cfg { justify-content:flex-end; padding-right:0; flex:none; }
   footer .pager { gap:4px; font-size:15px; font-weight:600; color:#fff; }
   footer .pager button { padding:8px 16px; min-width:56px; min-height:52px; justify-content:center; color:#fff; }
   svg { display:block; flex:none; } .ic { stroke:currentColor; fill:none; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
-  @media (max-height:720px) { .card { padding:6px 12px; } .sub { display:none; } .big { font-size:22px; } .badge { width:36px; height:36px; } }
+  @media (max-height:720px) { :root { --ch:clamp(84px,14dvh,100px); } .card { padding:6px 12px; } .sub { display:none; } .big { font-size:22px; } .badge { width:36px; height:36px; } }
 
   #sheet { position:fixed; inset:0; background:rgba(0,0,0,.75); display:flex; align-items:flex-end; z-index:10; }
   #sheet[hidden] { display:none; }
@@ -83,39 +87,21 @@
     <label><input type="checkbox" id="tram"> Tram</label>
     <label><input type="checkbox" id="regional"> Regional</label>
   </div>
-  <label><input type="checkbox" id="startnear"> Beim Start die nächste Haltestelle zeigen (fragt nach dem Standort)</label>
   <label>Flash when ≤ <input type="number" id="flash" min="0" max="300" inputmode="numeric"> s away</label>
   <button id="done">Save</button>
 </div></div>
 
 <script>
-// Primary API (VBB, covers all of BVG) plus a backup with the same endpoints and stop IDs (BVG). If one fails (network error,
-// HTTP 5xx/429, timeout) the next is tried; the one that worked is tried first next time.
-const BASES = ['https://v6.vbb.transport.rest', 'https://v6.bvg.transport.rest'];
-let baseIdx = 0, usedBackup = false;
-async function api(path) {
-  let last = null;
-  for (let i = 0; i < BASES.length; i++) {
-    const k = (baseIdx + i) % BASES.length, ctl = new AbortController(), to = setTimeout(() => ctl.abort(), 10000);
-    try {
-      const res = await fetch(BASES[k] + path, {signal: ctl.signal});
-      clearTimeout(to);
-      if (res.ok) { baseIdx = k; usedBackup = k > 0; return res; }
-      last = res;
-      if (res.status < 500 && res.status !== 429 && res.status !== 408) return res;   // client error: another server won't help
-    } catch (e) { clearTimeout(to); last = null; }
-  }
-  if (last) return last;
-  throw new Error('Keine Verbindung');
-}
+const BASE = 'https://v6.bvg.transport.rest';
 const DEMO = location.hash === '#demo';
+const MAX_GROUPS = 10;   // max number of line/direction cards in the scrollable list
 const $ = id => document.getElementById(id);
 const pad = n => String(n).padStart(2, '0');
 const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 
 // ---- settings (saved on this device) ----
 const MODES = ['subway','suburban','bus','tram','regional'];
-const DEF = {favs:'U Rathaus Schöneberg\nNordische Botschaften\nU Nollendorfplatz\nU Innsbrucker Platz\nKaisereiche', subway:1, suburban:0, bus:1, tram:0, regional:0, flash:30, startnear:0};
+const DEF = {favs:'U Rathaus Schöneberg\nNordische Botschaften\nU Nollendorfplatz\nU Innsbrucker Platz\nKaisereiche', subway:1, suburban:0, bus:1, tram:0, regional:0, flash:30};
 let cfg = Object.assign({}, DEF);
 try { Object.assign(cfg, JSON.parse(localStorage.getItem('bvg') || '{}')); } catch (e) {}
 const saveCfg = () => { try { localStorage.setItem('bvg', JSON.stringify(cfg)); } catch (e) {} };
@@ -172,18 +158,17 @@ function arrowIcon(bearing) {
 // ---- stops ----
 const resolved = {};
 let favIndex = 0;
-function favList() { const l = cfg.favs.split('\n').map(x => x.trim()).filter(Boolean).slice(0, 10); return nearby ? [NEAR, ...l] : l; }
+function favList() { return cfg.favs.split('\n').map(x => x.trim()).filter(Boolean).slice(0, 10); }
 async function resolveStop() {
   const list = favList();
   if (!list.length) throw new Error('No station entered');
   if (favIndex >= list.length) favIndex = 0;
   const q = list[favIndex];
   stopQuery = q;
-  if (q === NEAR) { stopId = nearby.id; stopName = nearby.name; return; }
   if (!resolved[q]) {
     if (/^\d{6,}$/.test(q)) resolved[q] = {id: q, name: q};
     else {
-      const res = await api(`/locations?query=${encodeURIComponent(q)}&results=5&stops=true&addresses=false&poi=false`);
+      const res = await fetch(`${BASE}/locations?query=${encodeURIComponent(q)}&results=5&stops=true&addresses=false&poi=false`);
       if (!res.ok) throw new Error('Stop lookup failed: HTTP ' + res.status);
       const arr = await res.json();
       const stop = arr.find(x => x.type === 'stop' || x.type === 'station') || arr[0];
@@ -200,13 +185,15 @@ function switchFav(dir) {
   if (n < 2) return;
   favIndex = (favIndex + dir + n) % n;
   deps = []; stopName = ''; stopQuery = list[favIndex]; statusText = 'Lade ...';
-  render();
+  scrollReset = true;
+  render(true);
   loadDepartures();
 }
 
 function buildUrl() {
   const p = k => cfg[k] ? 'true' : 'false';
-  return `/stops/${stopId}/departures?results=30&duration=90&subway=${p('subway')}&suburban=${p('suburban')}` +
+  // more results / longer window so that up to 10 line+direction groups can be filled
+  return `${BASE}/stops/${stopId}/departures?results=60&duration=120&subway=${p('subway')}&suburban=${p('suburban')}` +
          `&bus=${p('bus')}&tram=${p('tram')}&regional=${p('regional')}&ferry=false&express=false&remarks=false&linesOfStops=false&language=de`;
 }
 
@@ -214,15 +201,18 @@ function demoJson() {
   const n = berlinNow(), base = n.h * 3600 + n.m * 60 + n.s;
   const stop = {location: {latitude: 52.483331, longitude: 13.341988}};
   const INN = {location: {latitude: 52.478099, longitude: 13.342878}}, NOL = {location: {latitude: 52.499646, longitude: 13.353826}};
-  const mk = (off, dir, dest, extra) => {
+  const mk = (off, dir, dest, extra, line) => {
     const t = (base + off) % 86400;
     const w = `2026-11-29T${pad(Math.floor(t / 3600))}:${pad(Math.floor(t % 3600 / 60))}:${pad(t % 60)}+01:00`;
-    return Object.assign({when: w, plannedWhen: w, delay: null, direction: dir, line: {name: 'U4'}, stop, destination: dest}, extra || {});
+    return Object.assign({when: w, plannedWhen: w, delay: null, direction: dir, line: {name: line || 'U4', product: line && line[0] !== 'U' ? 'bus' : 'subway'}, stop, destination: dest}, extra || {});
   };
+  // extra demo bus lines so the list has enough cards to scroll
+  const busLines = ['104', '246', '248', 'M46', 'N7', '181', '187', '106'];
+  const buses = busLines.map((l, i) => mk(120 + i * 70, 'Ziel ' + l, i % 2 ? NOL : INN, null, l));
   return {departures: [
     mk(45, 'Innsbrucker Platz', INN), mk(190, 'Nollendorfplatz', NOL, {delay: 120}),
     mk(330, 'Innsbrucker Platz', INN), mk(540, 'Nollendorfplatz', NOL, {cancelled: true}),
-    mk(800, 'Innsbrucker Platz', INN), mk(1010, 'Nollendorfplatz', NOL)]};
+    mk(800, 'Innsbrucker Platz', INN), mk(1010, 'Nollendorfplatz', NOL)].concat(buses)};
 }
 
 function bearing(from, to) {
@@ -236,7 +226,7 @@ function parse(json) {
   if (!Array.isArray(json.departures)) throw new Error('Response has no "departures" array');
   const out = [];
   for (const dep of json.departures) {
-    if (out.length >= 30) break;
+    if (out.length >= 60) break;
     const when = dep.when || dep.plannedWhen || '';
     if (when.length < 19) continue;
     out.push({
@@ -266,7 +256,7 @@ function groups() {
     const g = map.get(key);
     if (g.items.length < 3) g.items.push({diff, delay: d.delay, cancelled: d.cancelled});
   }
-  const list = [...map.values()].sort((a, b) => a.first - b.first).slice(0, 5);
+  const list = [...map.values()].sort((a, b) => a.first - b.first).slice(0, MAX_GROUPS);
   for (const g of list) g.flash = g.items.some(i => !i.cancelled && i.diff <= flashS);
   return {list, n};
 }
@@ -283,13 +273,22 @@ function slotHtml(it) {
   return `<div class="slot"><div class="big">${m}′</div><div class="sub">&nbsp;</div></div>`;
 }
 
+// ---- scroll handling ----
+// The list is re-rendered via innerHTML, which would reset the scroll position and cancel a
+// running finger/momentum scroll. So: keep scrollTop across renders and postpone the periodic
+// re-render while the user is touching or still scrolling.
+let touching = false, lastScroll = 0, scrollReset = false;
+const isBusy = () => touching || Date.now() - lastScroll < 300;
+document.addEventListener('scroll', () => { lastScroll = Date.now(); }, true);
+
 // ---- render (once per second, only touches the DOM when something changed) ----
 let lastHtml = '';
-function render() {
+function render(force) {
+  if (!force && isBusy()) return;
   const {list, n} = groups();
-  const name = (stopQuery === NEAR && !stopName && nearby ? nearby.name : stopName && !/^\d+$/.test(stopName) ? stopName : stopQuery).replace(/ \(Berlin\)$/, '').replace(/^(S\+U|U|S) /, '');
+  const name = (stopName && !/^\d+$/.test(stopName) ? stopName : stopQuery).replace(/ \(Berlin\)$/, '').replace(/^(S\+U|U|S) /, '');
   const nf = favList().length;
-  let html = `<header><div><div class="st">${isNear() ? PIN : ''}${esc(name)}</div>
+  let html = `<header><div><div class="st">${esc(name)}</div>
     <div class="wx">${weather.temp === null ? '' : weatherIcon(weather.code) + '<span>' + Math.round(weather.temp) + '°C ' + esc(weather.text) + '</span>'}</div></div>
     <div class="clk">${pad(n.h)}:${pad(n.m)}</div></header><div id="list">`;
   if (!list.length) html += `<div class="empty">${deps.length ? 'Keine weiteren Abfahrten' : ''}</div>`;
@@ -302,8 +301,16 @@ function render() {
   }
   html += `</div><footer><button class="stat" data-a="ref">${REFRESH}<span>${esc(statusText)}</span></button>
     <div class="pager">${nf > 1 ? `<button data-a="prev" aria-label="Previous">${CHEV_L}</button>${favIndex + 1}/${nf}<button data-a="next" aria-label="Next">${CHEV_R}</button>` : ''}</div>
-    <button class="loc ${isNear() ? 'on' : ''}" data-a="loc" aria-label="Nearest stop">${LOCATE}</button><button class="cfg" data-a="cfg" aria-label="Settings">${SLIDERS}</button></footer>`;
-  if (html !== lastHtml) { lastHtml = html; $('app').innerHTML = html; }
+    <button class="cfg" data-a="cfg" aria-label="Settings">${SLIDERS}</button></footer>`;
+  if (html !== lastHtml) {
+    const old = $('list');
+    const top = scrollReset ? 0 : (old ? old.scrollTop : 0);
+    lastHtml = html;
+    $('app').innerHTML = html;
+    const nl = $('list');
+    if (nl) nl.scrollTop = top;
+    scrollReset = false;
+  }
 }
 
 // ---- data loading ----
@@ -316,9 +323,9 @@ async function loadDepartures() {
     else {
       await resolveStop();
       if (my !== reqId) return;
-      const res = await api(buildUrl());
+      const res = await fetch(buildUrl());
       if (my !== reqId) return;
-      if (!res.ok) { statusText = 'BVG-API Fehler ' + res.status + ' (Ersatz-Server ebenfalls)'; render(); return; }
+      if (!res.ok) { statusText = 'BVG-API Fehler ' + res.status; render(); return; }
       json = await res.json();
       if (my !== reqId) return;
       const loc = json.departures && json.departures[0] && json.departures[0].stop && json.departures[0].stop.location;
@@ -326,7 +333,7 @@ async function loadDepartures() {
     }
     deps = parse(json);
     const n = berlinNow();
-    statusText = `Aktualisiert ${pad(n.h)}:${pad(n.m)}` + (usedBackup ? ' · Ersatz-Server (BVG)' : '');
+    statusText = `Aktualisiert ${pad(n.h)}:${pad(n.m)}`;
   } catch (e) {
     if (my !== reqId) return;
     statusText = 'Keine Verbindung zur BVG-API';
@@ -353,56 +360,6 @@ function restart() {
   t2 = setInterval(loadWeather, 15 * 60000);
 }
 
-// ---- nearest stop (uses the phone's location) ----
-const NEAR = '@near';
-let nearby = null, nearBusy = false;
-const PIN = '<svg class="ic" width="20" height="20" viewBox="0 0 24 24" style="display:inline-block;vertical-align:-3px;margin-right:4px"><path d="M12 21s-6-5.2-6-10a6 6 0 0 1 12 0c0 4.8-6 10-6 10z"/><circle cx="12" cy="11" r="2.2"/></svg>';
-const LOCATE = '<svg class="ic" width="22" height="22" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>';
-const isNear = () => !!nearby && favList()[favIndex] === NEAR;
-const distM = (la1, lo1, la2, lo2) => { const r = Math.PI / 180, dy = (la2 - la1) * r, dx = (lo2 - lo1) * r * Math.cos(la1 * r); return 6371000 * Math.sqrt(dx * dx + dy * dy); };
-function getPosition() {
-  return new Promise((ok, no) => {
-    if (!window.isSecureContext || !navigator.geolocation) return no({code: -1});
-    navigator.geolocation.getCurrentPosition(p => ok(p.coords), e => no(e), {enableHighAccuracy: true, timeout: 15000, maximumAge: 30000});
-  });
-}
-async function findNearest(lat, lon) {
-  // try several variants: the full query, then a minimal one, then the /locations/nearby route
-  const q = `latitude=${lat}&longitude=${lon}`;
-  const tries = [`/stops/nearby?${q}&results=8&distance=1500&stops=true&poi=false&linesOfStops=false`, `/stops/nearby?${q}&results=8`, `/locations/nearby?${q}&results=8&distance=1500&poi=false`];
-  let err = 'no response';
-  for (const u of tries) {
-    try {
-      const res = await api(u);
-      if (!res.ok) { err = 'HTTP ' + res.status + ' ' + u.split('?')[0]; continue; }
-      const arr = await res.json();
-      if (!Array.isArray(arr)) { err = 'unexpected reply'; continue; }
-      const want = MODES.filter(k => cfg[k]);
-      const s = arr.find(x => x.id && (x.type === 'stop' || x.type === 'station') && (!x.products || want.some(k => x.products[k]))) || arr.find(x => x.id && (x.type === 'stop' || x.type === 'station'));
-      return s ? {id: s.id, name: s.name} : null;
-    } catch (e) { err = e.message; }
-  }
-  throw new Error(err);
-}
-
-async function locate() {
-  if (nearBusy) return;
-  nearBusy = true; statusText = 'Standort ...'; render();
-  try {
-    let c;
-    try { c = await getPosition(); }
-    catch (e) { statusText = e.code === 1 ? 'Standort nicht erlaubt' : e.code === -1 ? 'Standort braucht https' : 'Location unavailable'; nearBusy = false; render(); return; }
-    let n;
-    try { n = await findNearest(c.latitude, c.longitude); }
-    catch (e) { statusText = 'Haltestellensuche fehlgeschlagen (' + String(e.message).slice(0, 40) + ')'; $('dbg') && ($('dbg').textContent = 'Nearest stop: ' + e.message); nearBusy = false; render(); return; }
-    if (!n) { statusText = 'Keine Haltestelle in der Nähe'; nearBusy = false; render(); return; }
-    nearby = n;
-    Object.assign(coords, {lat: c.latitude, lon: c.longitude});
-    favIndex = 0; deps = []; stopName = ''; stopQuery = NEAR; statusText = 'Lade ...';
-    render(); loadDepartures(); loadWeather();
-  } finally { nearBusy = false; }
-}
-
 // ---- UI events ----
 $('app').onclick = e => {
   const a = e.target.closest('[data-a]'), act = a && a.dataset.a;
@@ -410,12 +367,13 @@ $('app').onclick = e => {
   else if (act === 'next') switchFav(1);
   else if (act === 'cfg') openCfg();
   else if (act === 'ref') loadDepartures();
-  else if (act === 'loc') locate();
   else if (e.target.closest('#list')) { const r = $('list').getBoundingClientRect(); switchFav((e.clientX - r.left) < r.width * 0.25 ? -1 : 1); }
 };
 let tx = 0, ty = 0;
-document.addEventListener('touchstart', e => { tx = e.touches[0].clientX; ty = e.touches[0].clientY; }, {passive:true});
+document.addEventListener('touchstart', e => { touching = true; tx = e.touches[0].clientX; ty = e.touches[0].clientY; }, {passive:true});
+document.addEventListener('touchcancel', () => { touching = false; }, {passive:true});
 document.addEventListener('touchend', e => {
+  touching = false;
   if (!$('sheet').hidden) return;
   const dx = e.changedTouches[0].clientX - tx, dy = e.changedTouches[0].clientY - ty;
   if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.2) switchFav(dx < 0 ? 1 : -1);
@@ -425,18 +383,17 @@ function openCfg() {
   $('favs').value = cfg.favs;
   MODES.forEach(k => $(k).checked = !!cfg[k]);
   $('flash').value = cfg.flash;
-  $('startnear').checked = !!cfg.startnear;
   $('sheet').hidden = false;
 }
 $('done').onclick = () => {
   cfg.favs = $('favs').value;
   MODES.forEach(k => cfg[k] = $(k).checked ? 1 : 0);
   cfg.flash = parseInt($('flash').value, 10) || 0;
-  cfg.startnear = $('startnear').checked ? 1 : 0;
   saveCfg();
   $('sheet').hidden = true;
   favIndex = 0; deps = []; stopName = ''; stopQuery = favList()[0] || ''; statusText = 'Lade ...';
-  render(); restart();
+  scrollReset = true;
+  render(true); restart();
 };
 
 // keep the screen on and refresh when the app comes back to the foreground
@@ -444,7 +401,7 @@ let wl = null;
 async function keepAwake() { try { wl = await navigator.wakeLock.request('screen'); wl.onrelease = () => { wl = null; }; } catch (e) {} }
 document.addEventListener('click', keepAwake, {once:true});
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible') { if (!wl) keepAwake(); if (isNear()) locate(); else loadDepartures(); loadWeather(); }
+  if (document.visibilityState === 'visible') { if (!wl) keepAwake(); loadDepartures(); loadWeather(); }
 });
 
 // home-screen icon + manifest, generated here so the app is a single file
@@ -460,11 +417,10 @@ document.addEventListener('visibilitychange', () => {
   $('mf').href = URL.createObjectURL(new Blob([JSON.stringify(m)], {type:'application/manifest+json'}));
 })();
 
-setInterval(render, 1000);
+setInterval(() => render(), 1000);
 stopQuery = favList()[0] || '';
-render();
+render(true);
 restart();
-if (cfg.startnear) locate();
 </script>
 </body>
 </html>
