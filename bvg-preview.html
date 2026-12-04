@@ -227,7 +227,7 @@ function switchFav(dir) {
   const list = favList(), np = pageCount();
   if (np < 2) return;
   favIndex = (favIndex + dir + np) % np;
-  scrollReset = true; pastOpen = false;
+  scrollReset = true; pastCount = 0;
   if (onAlerts()) { statusText = alertsStamp ? 'Stand ' + alertsStamp : ''; render(true); return; }
   deps = []; stopName = ''; stopQuery = list[favIndex]; statusText = 'Lade ...';
   render(true);
@@ -235,7 +235,7 @@ function switchFav(dir) {
 }
 function goAlerts() {
   if (!alerts.length) return;
-  favIndex = favList().length; scrollReset = true; pastOpen = false;
+  favIndex = favList().length; scrollReset = true; pastCount = 0;
   statusText = alertsStamp ? 'Stand ' + alertsStamp : '';
   render(true);
 }
@@ -370,7 +370,7 @@ function slotHtml(it) {
 // upcoming departure, so the departed trips above it stay put) and postpone the periodic
 // re-render while the user is touching or still scrolling.
 let touching = false, lastScroll = 0, scrollReset = false;
-let pastOpen = false;   // true once the user scrolled up on the current stop; reset whenever the page changes
+let pastCount = 0;      // how many departed trips are revealed above the list on the current stop (0 = none); reset whenever the page changes
 const isBusy = () => touching || Date.now() - lastScroll < 300;
 document.addEventListener('scroll', () => { lastScroll = Date.now(); }, true);
 
@@ -418,20 +418,24 @@ function fixSpacer() {
 }
 window.addEventListener('resize', fixSpacer);
 
-// Called when the user tries to scroll up past the first upcoming departure: only now are the departed trips added.
-// They are inserted straight into the DOM (no full re-render) so a running touch scroll is not interrupted,
-// and the scroll position is shifted so the upcoming departures stay exactly where they were.
+// Called each time the user tries to scroll up beyond the top of the list: reveals ONE more departed trip
+// (most recent first, up to MAX_PAST). The card is inserted straight into the DOM (no full re-render) so a running
+// touch scroll is not interrupted, and the scroll position is shifted by its height so everything already on
+// screen stays exactly where it was; the new card sits just above and appears as the user keeps scrolling up.
+let lastRevealAt = 0;
 function revealPast() {
-  if (pastOpen || onAlerts()) return;
+  if (onAlerts() || Date.now() - lastRevealAt < 250) return;   // at most one card per quarter second, however fast the gesture
   const l = $('list');
   if (!l) return;
-  const past = pastList(stopQuery, nowSecs());
-  if (!past.length) return;
-  pastOpen = true;
-  const oa = $('anchor');
-  l.insertAdjacentHTML('afterbegin', pastHtml(past));
+  const past = pastList(stopQuery, nowSecs());          // oldest first
+  if (pastCount >= past.length) return;                 // nothing more to reveal
+  lastRevealAt = Date.now();
+  pastCount++;
+  const oa = $('anchor'), before = oa ? oa.offsetTop : 0;
+  l.querySelectorAll('.pasthd, .card.past').forEach(el => el.remove());
+  l.insertAdjacentHTML('afterbegin', pastHtml(past.slice(-pastCount)));
   fixSpacer();
-  if (oa) l.scrollTop = oa.offsetTop;
+  if (oa) l.scrollTop += oa.offsetTop - before;
 }
 
 // ---- render (once per second, only touches the DOM when something changed) ----
@@ -453,7 +457,7 @@ function render(force) {
     <div class="clk">${pad(n.h)}:${pad(n.m)}</div></header>`;
   if (onA) html += alertsHtml();
   else {
-    html += `<div id="list">` + pastHtml(pastOpen ? pastList(stopQuery, nowS) : []);
+    html += `<div id="list">` + pastHtml(pastCount ? pastList(stopQuery, nowS).slice(-pastCount) : []);
     if (!list.length) html += `<div class="empty" id="anchor">${deps.length ? 'Keine weiteren Abfahrten' : ''}</div>`;
     list.forEach((g, i) => {
       const bc = g.bus ? '#A50482' : lineColor(g.line);
@@ -573,7 +577,7 @@ async function loadAlerts() {
   alertsAt = Date.now();
   const n = berlinNow(); alertsStamp = `${pad(n.h)}:${pad(n.m)}`;
   if (favIndex >= pageCount()) {     // the alerts page was open and the last alert is gone: back to the first stop
-    favIndex = 0; scrollReset = true; pastOpen = false;
+    favIndex = 0; scrollReset = true; pastCount = 0;
     deps = []; stopName = ''; stopQuery = favList()[0] || ''; statusText = 'Lade ...';
     render(true); loadDepartures();
     return;
@@ -618,13 +622,13 @@ document.addEventListener('touchmove', e => {
   const y = e.touches[0].clientY, step = y - lastY;
   lastY = y;
   const l = $('list');
-  if (pastOpen || !l || !l.contains(e.target) || l.scrollTop > 0 || step <= 0) { pull = 0; return; }
+  if (!l || !l.contains(e.target) || l.scrollTop > 0 || step <= 0) { pull = 0; return; }
   pull += step;                                   // finger moving down at the top of the list = scrolling up
   if (pull > 14) { pull = 0; revealPast(); }
 }, {passive:true});
 document.addEventListener('wheel', e => {
   const l = $('list');
-  if (!pastOpen && e.deltaY < 0 && l && l.scrollTop <= 0 && l.contains(e.target)) revealPast();
+  if (e.deltaY < 0 && l && l.scrollTop <= 0 && l.contains(e.target)) revealPast();
 }, {passive:true});
 document.addEventListener('touchcancel', () => { touching = false; }, {passive:true});
 document.addEventListener('touchend', e => {
@@ -646,7 +650,7 @@ $('done').onclick = () => {
   cfg.flash = parseInt($('flash').value, 10) || 0;
   saveCfg();
   $('sheet').hidden = true;
-  alerts = []; pastOpen = false;
+  alerts = []; pastCount = 0;
   favIndex = 0; deps = []; stopName = ''; stopQuery = favList()[0] || ''; statusText = 'Lade ...';
   scrollReset = true;
   render(true); restart();
