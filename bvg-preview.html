@@ -370,7 +370,7 @@ function slotHtml(it) {
 // upcoming departure, so the departed trips above it stay put) and postpone the periodic
 // re-render while the user is touching or still scrolling.
 let touching = false, lastScroll = 0, scrollReset = false;
-let pastCount = 0;      // how many departed trips are revealed above the list on the current stop (0 = none); reset whenever the page changes
+let pastCount = 0;      // departed trips revealed above the list on the current stop: 0 = none, n = the n most recent, -1 = pulled but none stored; reset whenever the page changes
 const isBusy = () => touching || Date.now() - lastScroll < 300;
 document.addEventListener('scroll', () => { lastScroll = Date.now(); }, true);
 
@@ -383,8 +383,8 @@ function untilText(iso) {
 }
 const cleanText = t => String(t || '').replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').trim();
 
-function pastHtml(past) {
-  if (!past.length) return '';
+function pastHtml(past, note) {
+  if (!past.length) return note ? `<div class="pasthd">Noch keine früheren Abfahrten</div>` : '';
   return `<div class="pasthd">Bereits abgefahren</div>` + past.map(p => {
     const bc = p.bus ? '#A50482' : lineColor(p.line);
     return `<div class="card past"><div class="badge" style="background:${bc};${p.bus ? 'border-radius:50%;' : ''}font-size:${Math.round(badgeFs(p.line, p.bus) * 0.8)}px;color:${bc.toLowerCase() === '#f0d722' ? '#111' : '#fff'}">${esc(p.line)}</div>
@@ -422,18 +422,22 @@ window.addEventListener('resize', fixSpacer);
 // (most recent first, up to MAX_PAST). The card is inserted straight into the DOM (no full re-render) so a running
 // touch scroll is not interrupted, and the scroll position is shifted by its height so everything already on
 // screen stays exactly where it was; the new card sits just above and appears as the user keeps scrolling up.
+// If nothing is stored for this stop yet, a one-line note says so instead of silently doing nothing.
 let lastRevealAt = 0;
 function revealPast() {
   if (onAlerts() || Date.now() - lastRevealAt < 250) return;   // at most one card per quarter second, however fast the gesture
   const l = $('list');
   if (!l) return;
-  const past = pastList(stopQuery, nowSecs());          // oldest first
-  if (pastCount >= past.length) return;                 // nothing more to reveal
+  const past = pastList(stopQuery, nowSecs());                 // oldest first
+  const have = Math.max(pastCount, 0);
+  let html;
+  if (have < past.length) { html = pastHtml(past.slice(-(have + 1))); pastCount = have + 1; }
+  else if (!past.length && pastCount === 0) { html = pastHtml([], true); pastCount = -1; }
+  else return;                                                 // everything revealed already
   lastRevealAt = Date.now();
-  pastCount++;
   const oa = $('anchor'), before = oa ? oa.offsetTop : 0;
   l.querySelectorAll('.pasthd, .card.past').forEach(el => el.remove());
-  l.insertAdjacentHTML('afterbegin', pastHtml(past.slice(-pastCount)));
+  l.insertAdjacentHTML('afterbegin', html);
   fixSpacer();
   if (oa) l.scrollTop += oa.offsetTop - before;
 }
@@ -457,7 +461,7 @@ function render(force) {
     <div class="clk">${pad(n.h)}:${pad(n.m)}</div></header>`;
   if (onA) html += alertsHtml();
   else {
-    html += `<div id="list">` + pastHtml(pastCount ? pastList(stopQuery, nowS).slice(-pastCount) : []);
+    html += `<div id="list">` + pastHtml(pastCount > 0 ? pastList(stopQuery, nowS).slice(-pastCount) : [], pastCount < 0);
     if (!list.length) html += `<div class="empty" id="anchor">${deps.length ? 'Keine weiteren Abfahrten' : ''}</div>`;
     list.forEach((g, i) => {
       const bc = g.bus ? '#A50482' : lineColor(g.line);
@@ -515,22 +519,44 @@ async function loadDepartures() {
   render();
 }
 
-// Once per stop: ask the API for the last 40 minutes, so departed trips show up even right after opening the app.
-// (If the API cannot do that, the history simply builds up from what the app sees while it is open.)
+// Backfill: ask the API for trips that already left (last 20 min, then the 40 min before that if 5 are not yet known).
+// Not every HAFAS server answers requests for past times; if it does not, the history simply builds up from the polling below.
 async function loadPast(q, id) {
   if (DEMO || pastDone[q] || (pastTries[q] || 0) >= 3) return;
   pastTries[q] = (pastTries[q] || 0) + 1;
   try {
-    const when = new Date(Date.now() - 40 * 60000).toISOString();
-    const res = await fetch(buildUrl(id, {results: 40, duration: 40, when}));
-    if (!res.ok) return;
-    const list = parse(await res.json());
-    pastDone[q] = true;
     const h = histFor(q);
-    for (const d of list) if (!h.has(d.key)) h.set(d.key, d);
-    prune(h, nowSecs());
+    for (const [back, dur] of [[20, 20], [60, 40]]) {
+      const when = new Date(Date.now() - back * 60000).toISOString();
+      const res = await fetch(buildUrl(id, {results: 60, duration: dur, when}));
+      if (!res.ok) return;
+      for (const d of parse(await res.json())) if (!h.has(d.key)) h.set(d.key, d);
+      pastDone[q] = true;
+      prune(h, nowSecs());
+      if (pastList(q, nowSecs()).length >= MAX_PAST) break;
+    }
     render();
   } catch (e) { /* optional data */ }
+}
+
+// Keeps the history of ALL favourite stops up to date (the visible stop is refreshed every 30 s anyway),
+// so departed trips are already known when you switch to another stop and scroll up there.
+let histReq = 0;
+async function pollHistory() {
+  if (DEMO) return;
+  const my = ++histReq;
+  const current = onAlerts() ? null : stopQuery;
+  for (const q of favList()) {
+    if (my !== histReq) return;
+    if (q === current) continue;
+    try {
+      const st = await lookupStop(q);
+      const res = await fetch(buildUrl(st.id, {results: 40, duration: 60}));
+      if (!res.ok) continue;
+      remember(q, parse(await res.json()));
+      loadPast(q, st.id);
+    } catch (e) { /* skip this stop */ }
+  }
 }
 
 // ---- alerts: the departures API returns "warning" remarks (disruptions, construction, ...) per departure ----
@@ -596,13 +622,14 @@ async function loadWeather() {
   } catch (e) { /* keep old weather */ }
 }
 
-let t1 = null, t2 = null, t3 = null;
+let t1 = null, t2 = null, t3 = null, t4 = null;
 function restart() {
-  clearInterval(t1); clearInterval(t2); clearInterval(t3);
-  loadDepartures().then(loadWeather).then(loadAlerts);
+  clearInterval(t1); clearInterval(t2); clearInterval(t3); clearInterval(t4);
+  loadDepartures().then(loadWeather).then(loadAlerts).then(pollHistory);
   t1 = setInterval(loadDepartures, 30000);
   t2 = setInterval(loadWeather, 15 * 60000);
   t3 = setInterval(loadAlerts, 5 * 60000);
+  t4 = setInterval(pollHistory, 60000);
 }
 
 // ---- UI events ----
@@ -660,8 +687,17 @@ $('done').onclick = () => {
 let wl = null;
 async function keepAwake() { try { wl = await navigator.wakeLock.request('screen'); wl.onrelease = () => { wl = null; }; } catch (e) {} }
 document.addEventListener('click', keepAwake, {once:true});
+let hiddenAt = 0;
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible') { if (!wl) keepAwake(); loadDepartures(); loadWeather(); if (Date.now() - alertsAt > 120000) loadAlerts(); }
+  if (document.visibilityState === 'hidden') { hiddenAt = Date.now(); return; }
+  if (!wl) keepAwake();
+  if (hiddenAt && Date.now() - hiddenAt > 60000) {            // trips may have left while the page was frozen: backfill again
+    for (const k in pastDone) delete pastDone[k];
+    for (const k in pastTries) delete pastTries[k];
+    pollHistory();
+  }
+  hiddenAt = 0;
+  loadDepartures(); loadWeather(); if (Date.now() - alertsAt > 120000) loadAlerts();
 });
 
 // home-screen icon + manifest, generated here so the app is a single file
