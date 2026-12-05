@@ -69,6 +69,7 @@
   .card.past .dest { color:#8a918a; font-size:clamp(15px,4.4vw,18px); font-weight:600; }
   .ago { flex:none; font-size:15px; font-weight:600; font-style:italic; color:#7d847d; font-variant-numeric:tabular-nums; white-space:nowrap; }
   #spacer { flex:none; }
+  #list > * { flex-shrink:0; }
   @media (max-height:720px) { .card.past { height:52px; } .card.past .badge { width:34px; height:34px; } }
 
   /* alerts screen */
@@ -227,7 +228,7 @@ function switchFav(dir) {
   const list = favList(), np = pageCount();
   if (np < 2) return;
   favIndex = (favIndex + dir + np) % np;
-  scrollReset = true; pastState = 0;
+  scrollReset = true;
   if (onAlerts()) { statusText = alertsStamp ? 'Stand ' + alertsStamp : ''; render(true); return; }
   deps = []; stopName = ''; stopQuery = list[favIndex]; statusText = 'Lade ...';
   render(true);
@@ -235,7 +236,7 @@ function switchFav(dir) {
 }
 function goAlerts() {
   if (!alerts.length) return;
-  favIndex = favList().length; scrollReset = true; pastState = 0;
+  favIndex = favList().length; scrollReset = true;
   statusText = alertsStamp ? 'Stand ' + alertsStamp : '';
   render(true);
 }
@@ -365,14 +366,19 @@ function slotHtml(it) {
 }
 
 // ---- scroll handling ----
-// The page is re-rendered via innerHTML, which would reset the scroll position and cancel a
-// running finger/momentum scroll. So: keep the scroll position across renders (measured from the first
-// upcoming departure, so the departed trips above it stay put) and postpone the periodic
-// re-render while the user is touching or still scrolling.
+// The page is re-rendered via innerHTML, which would reset the scroll position and cancel a running finger/momentum
+// scroll. So: keep the user's place across renders (measured from the first card on screen, so cards added or removed
+// elsewhere never move what is on screen) and postpone the periodic re-render while the user is touching or still scrolling.
+// The departed trips sit directly above the first upcoming departure in the same scroll area. The list simply starts
+// scrolled down to the first upcoming departure, so looking at earlier trips is plain, native scrolling up.
 let touching = false, lastScroll = 0, scrollReset = false;
-let pastState = 0;      // departed trips above the list on the current stop: 0 = not revealed, 1 = revealed, -1 = pulled but none stored; reset whenever the page changes
+let pristine = true;     // the list is still at its start position (first upcoming departure at the top)
 const isBusy = () => touching || Date.now() - lastScroll < 300;
-document.addEventListener('scroll', () => { lastScroll = Date.now(); }, true);
+document.addEventListener('scroll', e => {
+  lastScroll = Date.now();
+  const l = e.target;
+  if (l && l.id === 'list') { const a = $('anchor'); pristine = !!a && Math.abs(l.scrollTop - a.offsetTop) <= 2; }
+}, true);
 
 const agoText = sec => sec < 60 ? 'gerade eben' : 'vor ' + Math.floor(sec / 60) + '′';
 function untilText(iso) {
@@ -390,10 +396,10 @@ function dimColor(hex) {
   return `rgb(${m(r)},${m(g)},${m(b)})`;
 }
 function pastHtml(past, note) {
-  if (!past.length) return note ? `<div class="pasthd">Noch keine früheren Abfahrten</div>` : '';
-  return `<div class="pasthd">Bereits abgefahren</div>` + past.map(p => {
+  if (!past.length) return note ? `<div class="pasthd" data-k="hd">Noch keine früheren Abfahrten</div>` : '';
+  return `<div class="pasthd" data-k="hd">Bereits abgefahren</div>` + past.map(p => {
     const bc = dimColor(p.bus ? '#A50482' : lineColor(p.line));
-    return `<div class="card past"><div class="badge" style="background:${bc};${p.bus ? 'border-radius:50%;' : ''}font-size:${Math.round(badgeFs(p.line, p.bus) * 0.8)}px;color:#d9ddd9">${esc(p.line)}</div>
+    return `<div class="card past" data-k="p|${esc(p.key)}"><div class="badge" style="background:${bc};${p.bus ? 'border-radius:50%;' : ''}font-size:${Math.round(badgeFs(p.line, p.bus) * 0.8)}px;color:#d9ddd9">${esc(p.line)}</div>
       <div class="dest">${esc(p.dir)}</div><div class="ago">${agoText(p.ago)}</div></div>`;
   }).join('');
 }
@@ -420,34 +426,45 @@ function fixSpacer() {
   const l = $('list'), a = $('anchor'), sp = $('spacer');
   if (!l || !a || !sp) return;
   sp.style.height = '0px';
-  sp.style.height = Math.max(0, l.clientHeight - (l.scrollHeight - a.offsetTop)) + 'px';
+  sp.style.height = Math.max(0, l.clientHeight - (sp.offsetTop - a.offsetTop)) + 'px';   // sp.offsetTop = where the content ends
 }
-window.addEventListener('resize', fixSpacer);
 
-// Called when the user first tries to scroll up beyond the top of the list on this stop: the departed trips (max MAX_PAST)
-// are added above the list, with the scroll position shifted by their height so nothing on screen moves. From then on it is
-// ordinary scrolling: the cards sit above and simply scroll into view.
-// If nothing is stored for this stop yet, a one-line note says so instead of silently doing nothing.
-function revealPast() {
-  if (onAlerts() || pastState > 0) return;
-  const l = $('list');
-  if (!l) return;
-  const past = pastList(stopQuery, nowSecs());                 // oldest first
-  let html;
-  if (past.length) { html = pastHtml(past); pastState = 1; }
-  else if (pastState === 0) { html = pastHtml([], true); pastState = -1; }
-  else return;
-  const oa = $('anchor'), before = oa ? oa.offsetTop : 0;
-  l.querySelectorAll('.pasthd, .card.past').forEach(el => el.remove());
-  l.insertAdjacentHTML('afterbegin', html);
+// puts the list back on its start position if it is still there (e.g. after a late layout change such as web fonts)
+function settleTop() {
+  if (!pristine || isBusy()) return;
+  const l = $('list'), a = $('anchor');
+  if (!l || !a) return;
   fixSpacer();
-  if (oa) l.scrollTop += oa.offsetTop - before;
+  if (Math.abs(l.scrollTop - a.offsetTop) > 1) l.scrollTop = a.offsetTop;
+}
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(settleTop);
+window.addEventListener('load', settleTop);
+window.addEventListener('resize', settleTop);
+
+// departed trips to show; while the user is looking at them (or anywhere but the start position) the same trips are kept,
+// so a trip departing meanwhile cannot push or drop a card under their finger. It joins the list once they are back at the start.
+let lastPastKeys = null;
+function pastForRender(nowS) {
+  let pl = pastList(stopQuery, nowS);
+  if (!pristine && lastPastKeys) {
+    const h = histFor(stopQuery), kept = [];
+    for (const k of lastPastKeys) {
+      const d = h.get(k);
+      if (!d || d.cancelled) continue;
+      const diff = diffOf(d.when_s, nowS);
+      if (diff < -30 && diff >= -3600) kept.push(Object.assign({}, d, {ago: -diff}));
+    }
+    pl = kept;
+  }
+  lastPastKeys = pl.map(d => d.key);
+  return pl;
 }
 
 // ---- render (once per second, only touches the DOM when something changed) ----
 let lastHtml = '';
 function render(force) {
   if (!force && isBusy()) return;
+  if (scrollReset) { pristine = true; lastPastKeys = null; }     // new page: start at the first upcoming departure
   const {list, n} = groups();
   const nowS = n.h * 3600 + n.m * 60 + n.s;
   const onA = onAlerts();
@@ -463,11 +480,11 @@ function render(force) {
     <div class="clk">${pad(n.h)}:${pad(n.m)}</div></header>`;
   if (onA) html += alertsHtml();
   else {
-    html += `<div id="list">` + pastHtml(pastState > 0 ? pastList(stopQuery, nowS) : [], pastState < 0);
+    html += `<div id="list">` + pastHtml(pastForRender(nowS), true);
     if (!list.length) html += `<div class="empty" id="anchor">${deps.length ? 'Keine weiteren Abfahrten' : ''}</div>`;
     list.forEach((g, i) => {
       const bc = g.bus ? '#A50482' : lineColor(g.line);
-      html += `<div class="card ${g.flash ? 'flash' : ''}"${i === 0 ? ' id="anchor"' : ''}>
+      html += `<div class="card ${g.flash ? 'flash' : ''}"${i === 0 ? ' id="anchor"' : ''} data-k="u|${esc(g.line)}|${esc(g.dir)}">
         <div class="top"><div class="badge" style="background:${bc};${g.bus ? 'border-radius:50%;' : ''}font-size:${badgeFs(g.line, g.bus)}px;color:${bc.toLowerCase() === '#f0d722' ? '#111' : '#fff'}">${esc(g.line)}</div>
           <div class="dest">${esc(g.dir)}</div>${arrowIcon(g.bearing)}</div>
         <div class="slots">${g.items.map(slotHtml).join('')}</div></div>`;
@@ -479,13 +496,26 @@ function render(force) {
     <button class="cfg" data-a="cfg" aria-label="Settings">${SLIDERS}</button></footer>`;
   if (html !== lastHtml) {
     const old = $('list'), oa = $('anchor'), oal = $('alist');
-    const rel = (old && oa && !scrollReset) ? old.scrollTop - oa.offsetTop : 0;
+    let rel = 0, ref = null, refOff = 0;
+    if (old && !scrollReset) {
+      rel = oa ? old.scrollTop - oa.offsetTop : 0;
+      for (const el of old.children) {            // first card that is (at least partly) on screen
+        if (el.dataset.k && el.offsetTop + el.offsetHeight > old.scrollTop + 1) { ref = el.dataset.k; refOff = el.offsetTop - old.scrollTop; break; }
+      }
+    }
     const atop = (oal && !scrollReset) ? oal.scrollTop : 0;
     lastHtml = html;
     $('app').innerHTML = html;
     const nl = $('list'), na = $('anchor'), nal = $('alist');
-    if (nl && na) { fixSpacer(); nl.scrollTop = na.offsetTop + rel; }
+    if (nl && na) {
+      fixSpacer();
+      let top = na.offsetTop + rel;
+      if (ref) for (const el of nl.children) if (el.dataset.k === ref) { top = el.offsetTop - refOff; break; }
+      nl.scrollTop = top;
+      requestAnimationFrame(settleTop);
+    }
     if (nal) nal.scrollTop = atop;
+    if (scrollReset) pristine = true;
     scrollReset = false;
   }
 }
@@ -605,7 +635,7 @@ async function loadAlerts() {
   alertsAt = Date.now();
   const n = berlinNow(); alertsStamp = `${pad(n.h)}:${pad(n.m)}`;
   if (favIndex >= pageCount()) {     // the alerts page was open and the last alert is gone: back to the first stop
-    favIndex = 0; scrollReset = true; pastState = 0;
+    favIndex = 0; scrollReset = true;
     deps = []; stopName = ''; stopQuery = favList()[0] || ''; statusText = 'Lade ...';
     render(true); loadDepartures();
     return;
@@ -645,20 +675,7 @@ $('app').onclick = e => {
   else if (e.target.closest('#list')) { const r = $('list').getBoundingClientRect(); switchFav((e.clientX - r.left) < r.width * 0.25 ? -1 : 1); }
 };
 let tx = 0, ty = 0;
-let lastY = 0, pull = 0;
-document.addEventListener('touchstart', e => { touching = true; tx = e.touches[0].clientX; ty = lastY = e.touches[0].clientY; pull = 0; }, {passive:true});
-document.addEventListener('touchmove', e => {
-  const y = e.touches[0].clientY, step = y - lastY;
-  lastY = y;
-  const l = $('list');
-  if (!l || !l.contains(e.target) || l.scrollTop > 0 || step <= 0) { pull = 0; return; }
-  pull += step;                                   // finger moving down at the top of the list = scrolling up
-  if (pull > 14) { pull = 0; revealPast(); }
-}, {passive:true});
-document.addEventListener('wheel', e => {
-  const l = $('list');
-  if (e.deltaY < 0 && l && l.scrollTop <= 0 && l.contains(e.target)) revealPast();
-}, {passive:true});
+document.addEventListener('touchstart', e => { touching = true; tx = e.touches[0].clientX; ty = e.touches[0].clientY; }, {passive:true});
 document.addEventListener('touchcancel', () => { touching = false; }, {passive:true});
 document.addEventListener('touchend', e => {
   touching = false;
@@ -679,7 +696,7 @@ $('done').onclick = () => {
   cfg.flash = parseInt($('flash').value, 10) || 0;
   saveCfg();
   $('sheet').hidden = true;
-  alerts = []; pastState = 0;
+  alerts = [];
   favIndex = 0; deps = []; stopName = ''; stopQuery = favList()[0] || ''; statusText = 'Lade ...';
   scrollReset = true;
   render(true); restart();
